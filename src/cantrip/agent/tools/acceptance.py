@@ -19,6 +19,7 @@ from typing import Any
 
 import yaml
 
+from cantrip.agent import async_subprocess
 from cantrip.agent.tools import juju_subprocess
 from cantrip.agent.tools.base import Tool, ToolResult
 
@@ -355,7 +356,7 @@ class ActionExerciserTool(Tool):
                 cmd_args.extend(["--model", model])
 
             try:
-                proc = subprocess.run(
+                proc = await async_subprocess.run(
                     ["juju", *cmd_args],
                     capture_output=True,
                     text=True,
@@ -1279,7 +1280,7 @@ class ConfigUnderLoadTool(Tool):
             for i in range(probe_count):
                 t0 = time.monotonic()
                 try:
-                    result = subprocess.run(
+                    result = await async_subprocess.run(
                         ["curl", "-sf", "-o", "/dev/null", "-w", "%{http_code}", health_url],
                         capture_output=True,
                         text=True,
@@ -1316,7 +1317,7 @@ class ConfigUnderLoadTool(Tool):
             cmd = ["juju", "config", app, f"{config_key}={config_value}"]
             if model:
                 cmd.extend(["--model", model])
-            subprocess.run(
+            await async_subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
@@ -1331,7 +1332,7 @@ class ConfigUnderLoadTool(Tool):
         if model:
             reset_cmd.extend(["--model", model])
         with contextlib.suppress(subprocess.TimeoutExpired, FileNotFoundError, OSError):
-            subprocess.run(
+            await async_subprocess.run(
                 reset_cmd,
                 capture_output=True,
                 text=True,

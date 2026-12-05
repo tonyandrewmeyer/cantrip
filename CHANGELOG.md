@@ -41,6 +41,28 @@ All notable changes to Cantrip are documented here. This project is pre-1.0; onl
 
 ### Fixed
 
+- **Tools no longer freeze the event loop while a subprocess runs.**
+  Thirty-four ``subprocess.run`` calls sat directly inside an ``async
+  def`` — ``charmcraft pack``, ``rockcraft pack``, ``skopeo copy``,
+  ``charmcraft upload``, ``gh``, ``terraform``, ``pytest``, ``rg`` and
+  the Juju CLI among them.  Because they block the calling thread, they
+  blocked the one event loop that carries the conversation loop, the
+  background executor, the watcher, every concurrent subagent and the
+  TUI's own refresh: a ten-minute ``charmcraft pack`` stopped all of it
+  for ten minutes, and race / arena candidates that are meant to build
+  side by side serialised instead.  Every one of those calls now goes
+  through ``cantrip.agent.async_subprocess.run``, which hands
+  ``subprocess.run`` to ``asyncio.to_thread`` and is otherwise a
+  drop-in replacement (same arguments, same ``CompletedProcess``, same
+  exceptions).  The clearest casualty was
+  ``config_under_load_test``, whose whole job is to probe a workload's
+  health endpoint *while* a config change is applied — the two
+  coroutines were gathered, but the blocking ``juju config`` call meant
+  no probe was ever recorded during the change.  A new
+  ``tests/unit/test_no_blocking_subprocess.py`` walks the AST of every
+  module under ``src/cantrip/`` and fails if a blocking call reappears
+  inside a coroutine, so the convention cannot rot back.
+
 - **The TUI survives a failed provider initialisation.**  When
   ``_init_agent`` cannot construct a provider it posts "Failed to
   initialise provider" and leaves the app running with no agent

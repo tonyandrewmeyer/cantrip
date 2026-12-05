@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from typing import Any
 
+from cantrip.agent import async_subprocess
 from cantrip.agent.tools.base import Tool, ToolResult
 
 # Timeout for all gh operations (seconds).
@@ -101,7 +102,7 @@ class GhRepoCreateTool(Tool):
             cmd.append("--source=.")
 
         try:
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
@@ -198,7 +199,7 @@ class GhPrCreateTool(Tool):
             cmd.append("--draft")
 
         try:
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 cmd,
                 cwd=path,
                 capture_output=True,
@@ -298,7 +299,7 @@ class GhIssueListTool(Tool):
             cmd.extend(["--repo", repo])
 
         try:
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 cmd,
                 cwd=path,
                 capture_output=True,
@@ -393,7 +394,7 @@ class GhPrListTool(Tool):
             cmd.extend(["--repo", repo])
 
         try:
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 cmd, cwd=path, capture_output=True, text=True, timeout=_GH_TIMEOUT
             )
             if result.returncode != 0:
@@ -476,7 +477,7 @@ class GhPrViewTool(Tool):
             cmd.extend(["--repo", repo])
 
         try:
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 cmd, cwd=path, capture_output=True, text=True, timeout=_GH_TIMEOUT
             )
             if result.returncode != 0:
@@ -807,7 +808,7 @@ class GhRepoBootstrapTool(Tool):
                     "-",
                 ]
                 try:
-                    result = subprocess.run(
+                    result = await async_subprocess.run(
                         cmd,
                         input=json.dumps(_BRANCH_PROTECTION_PAYLOAD),
                         capture_output=True,

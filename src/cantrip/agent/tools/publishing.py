@@ -14,6 +14,7 @@ from typing import Any
 import jinja2
 import yaml
 
+from cantrip.agent import async_subprocess
 from cantrip.agent.tools.base import Tool, ToolResult
 
 # Timeout for charmcraft network operations (seconds).
@@ -84,7 +85,7 @@ class CharmcraftUploadTool(Tool):
             )
 
         try:
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 ["charmcraft", "upload", str(charm_path)],
                 capture_output=True,
                 text=True,
@@ -213,7 +214,7 @@ class CharmcraftReleaseTool(Tool):
                 cmd.extend(["--resource", resource])
 
         try:
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,

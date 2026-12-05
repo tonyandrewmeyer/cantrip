@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 import jubilant
 
+from cantrip.agent import async_subprocess
 from cantrip.agent.tools.base import Tool, ToolResult
 from cantrip.agent.tools.chisel_eligibility import (
     CHISEL_ELIGIBLE_FRAMEWORKS,
@@ -93,7 +94,7 @@ class RockcraftInitTool(Tool):
             env = os.environ.copy()
             env["ROCKCRAFT_ENABLE_EXPERIMENTAL_EXTENSIONS"] = "true"
 
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 ["rockcraft", "init", f"--profile={profile}"],
                 cwd=target_path,
                 capture_output=True,
@@ -343,7 +344,7 @@ class RockcraftPackTool(Tool):
             env = os.environ.copy()
             env["ROCKCRAFT_ENABLE_EXPERIMENTAL_EXTENSIONS"] = "true"
 
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 ["rockcraft", "pack"],
                 cwd=rock_path,
                 capture_output=True,
@@ -454,7 +455,7 @@ class SkopeoRegistryPushTool(Tool):
 
         try:
             image_url = f"{registry}/{image_name}:{tag}"
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 [
                     "skopeo",
                     "copy",
@@ -578,7 +579,7 @@ class RegistryImageExistsTool(Tool):
         argv.append(f"docker://{ref}")
 
         try:
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 argv,
                 capture_output=True,
                 text=True,
@@ -757,7 +758,7 @@ class RegistryMirrorTool(Tool):
         argv.extend([f"docker://{source_ref}", f"docker://{target_ref}"])
 
         try:
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 argv,
                 capture_output=True,
                 text=True,

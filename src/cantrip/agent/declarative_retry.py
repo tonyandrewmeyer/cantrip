@@ -34,6 +34,7 @@ import subprocess
 import time
 from typing import TYPE_CHECKING, Any
 
+from cantrip.agent import async_subprocess
 from cantrip.agent.permissions import (
     PermissionManager,
     PermissionOutcome,
@@ -403,7 +404,7 @@ async def _evaluate_shell(
 
     cwd = repo_root if repo_root is not None else pathlib.Path.cwd()
     try:
-        completed = subprocess.run(
+        completed = await async_subprocess.run(
             ["sh", "-c", check.command],
             cwd=str(cwd),
             capture_output=True,
@@ -533,7 +534,7 @@ async def _run_on_failure(
 
     cwd = repo_root if repo_root is not None else pathlib.Path.cwd()
     try:
-        subprocess.run(
+        await async_subprocess.run(
             ["sh", "-c", command],
             cwd=str(cwd),
             capture_output=True,

@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING
 
 import yaml
 
+from cantrip.agent import async_subprocess
 from cantrip.agent.declarative_retry import (
     RetryConfig,
     RetryConfigError,
@@ -402,7 +403,7 @@ async def _resolve_shell_reference(
 
     cwd = repo_root if repo_root is not None else pathlib.Path.cwd()
     try:
-        completed = subprocess.run(
+        completed = await async_subprocess.run(
             ["sh", "-c", command],
             cwd=str(cwd),
             capture_output=True,
