@@ -9,6 +9,7 @@ import shutil
 import subprocess
 from typing import Any
 
+from cantrip.agent import async_subprocess
 from cantrip.agent.tools.base import ToolResult
 from cantrip.agent.tools.files import PathAwareTool
 
@@ -119,7 +120,7 @@ class GrepTool(PathAwareTool):
             )
 
         try:
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,

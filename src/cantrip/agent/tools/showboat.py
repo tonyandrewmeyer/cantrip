@@ -4,6 +4,7 @@ import shutil
 import subprocess
 from typing import Any
 
+from cantrip.agent import async_subprocess
 from cantrip.agent.tools.base import Tool, ToolResult
 
 # Timeout for individual showboat commands (seconds).
@@ -98,7 +99,7 @@ class ShowboatTool(Tool):
             cmd.extend(args)
 
         try:
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,

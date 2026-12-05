@@ -9,6 +9,7 @@ from typing import Any, ClassVar
 
 import yaml
 
+from cantrip.agent import async_subprocess
 from cantrip.agent.tools._scan import scan
 from cantrip.agent.tools.base import Tool, ToolResult
 from cantrip.agent.tools.testing import RunCharmTestsTool, _resolve_path_via_state
@@ -457,7 +458,7 @@ class CharmcraftInitTool(Tool):
             if profile in _CHARMCRAFT_EXPERIMENTAL_PROFILES:
                 env["CHARMCRAFT_ENABLE_EXPERIMENTAL_EXTENSIONS"] = "true"
 
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 cmd,
                 cwd=target_path,
                 capture_output=True,
@@ -612,7 +613,7 @@ class CharmcraftPackTool(Tool):
             if destructive_mode:
                 cmd.append("--destructive-mode")
 
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 cmd,
                 cwd=charm_path,
                 capture_output=True,
@@ -631,7 +632,7 @@ class CharmcraftPackTool(Tool):
                     or "permission" in (result.stderr or "").lower()
                 )
             ):
-                result = subprocess.run(
+                result = await async_subprocess.run(
                     ["sudo", *cmd],
                     cwd=charm_path,
                     capture_output=True,
@@ -1013,7 +1014,7 @@ class CharmcraftFetchLibsTool(Tool):
         try:
             charm_path = pathlib.Path(path).resolve()
 
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 ["charmcraft", "fetch-libs"],
                 cwd=charm_path,
                 capture_output=True,
@@ -1376,7 +1377,7 @@ class ValidateTerraformTool(Tool):
             )
 
         # Step 1: terraform fmt --check.
-        fmt_result = subprocess.run(
+        fmt_result = await async_subprocess.run(
             ["terraform", "fmt", "--check"],
             cwd=tf_dir,
             capture_output=True,
@@ -1385,7 +1386,7 @@ class ValidateTerraformTool(Tool):
         )
 
         # Step 2: terraform init -backend=false.
-        init_result = subprocess.run(
+        init_result = await async_subprocess.run(
             ["terraform", "init", "-backend=false"],
             cwd=tf_dir,
             capture_output=True,
@@ -1400,7 +1401,7 @@ class ValidateTerraformTool(Tool):
             )
 
         # Step 3: terraform validate.
-        validate_result = subprocess.run(
+        validate_result = await async_subprocess.run(
             ["terraform", "validate"],
             cwd=tf_dir,
             capture_output=True,

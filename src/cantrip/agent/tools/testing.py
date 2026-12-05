@@ -8,6 +8,7 @@ from typing import Any
 
 import yaml
 
+from cantrip.agent import async_subprocess
 from cantrip.agent.tools.base import Tool, ToolResult
 
 
@@ -242,7 +243,7 @@ class RunCharmTestsTool(Tool):
             runner = "pytest"
 
         try:
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 cmd,
                 cwd=charm_path,
                 capture_output=True,

@@ -1,6 +1,7 @@
 """Tests for acceptance testing tools."""
 
 import pathlib
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -820,3 +821,55 @@ class TestConfigUnderLoadTool:
         assert result.data["errors"] == 0
         assert result.data["verdict"] == "pass"
         assert len(result.data["probes"]) == 3
+
+    @pytest.mark.asyncio()
+    async def test_probes_continue_while_the_config_change_is_in_flight(self) -> None:
+        """The whole point of the tool: probe *during* the config change.
+
+        ``execute`` gathers the probe loop and the config change as two
+        coroutines, but a blocking ``subprocess.run`` in either one pins
+        the event loop — so ``juju config`` taking a second or two meant
+        no probe was recorded for exactly the window the test exists to
+        measure.  Make the config call slow and assert at least one
+        probe lands between its start and its end.
+        """
+        tool = ConfigUnderLoadTool()
+        timeline: list[str] = []
+        config_seconds = 0.1
+
+        curl_result = MagicMock()
+        curl_result.returncode = 0
+        curl_result.stdout = "200"
+
+        config_result = MagicMock()
+        config_result.returncode = 0
+
+        def _mock_run(cmd, **_kwargs):
+            if cmd[0] == "curl":
+                timeline.append("probe")
+                return curl_result
+            if "--reset" in cmd:
+                return config_result
+            timeline.append("config-start")
+            time.sleep(config_seconds)
+            timeline.append("config-end")
+            return config_result
+
+        with (
+            patch("shutil.which", return_value="/usr/bin/juju"),
+            patch("subprocess.run", side_effect=_mock_run),
+        ):
+            result = await tool.execute(
+                app="myapp",
+                config_key="port",
+                config_value="9090",
+                health_url="http://10.0.0.1:8080/health",
+                probe_count=30,
+                probe_interval=0.01,
+            )
+
+        assert result.success is True
+        start = timeline.index("config-start")
+        end = timeline.index("config-end")
+        overlapping = timeline[start + 1 : end].count("probe")
+        assert overlapping >= 1, f"no probe overlapped the config change: {timeline}"

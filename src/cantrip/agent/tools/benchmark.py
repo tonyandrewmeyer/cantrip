@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from typing import Any
 
+from cantrip.agent import async_subprocess
 from cantrip.agent.tools.base import Tool, ToolResult
 
 # Regex matching Juju debug-log hook start/stop lines.
@@ -188,7 +189,7 @@ class HookBenchmarkTool(Tool):
             cmd.extend(["--include", app])
 
         try:
-            result = subprocess.run(
+            result = await async_subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,

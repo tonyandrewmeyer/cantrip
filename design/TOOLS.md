@@ -159,6 +159,32 @@ its own.  Tools should prefer returning `ToolResult(success=False,
 error=...)` to raising when the failure is semantic
 (a missing file, a Juju-side error) rather than structural.
 
+## Subprocesses: never block the loop
+
+`Tool.execute` is a coroutine, and it shares its event loop with the
+conversation loop, the background executor, the watcher, every
+concurrent subagent of a `BackgroundExecutor` round, the sibling
+candidates of `race` / `arena` mode, and — under the TUI — the UI's own
+refresh.  A plain `subprocess.run` inside `execute` holds the calling
+thread until the child exits, so it holds all of that too.  The
+timeouts in play are not small: `charmcraft pack` and `skopeo copy` get
+ten minutes each.
+
+Shell out one of two ways instead:
+
+- `await async_subprocess.run(...)` from
+  `cantrip.agent.async_subprocess` — a drop-in replacement for
+  `subprocess.run` that waits on a worker thread.  Same arguments, same
+  `CompletedProcess`, same exceptions, so `except
+  subprocess.TimeoutExpired` around the call keeps working.
+- `asyncio.create_subprocess_exec` when the tool wants to stream output
+  or interleave with the child rather than just wait for it.
+
+Either way, pass an explicit `timeout`: `asyncio.to_thread` cannot
+interrupt its worker, so cancelling the awaiting task does not kill the
+child.  `tests/unit/test_no_blocking_subprocess.py` walks the AST of
+`src/cantrip/` and fails on a blocking call inside any `async def`.
+
 ## What a tool is *not*
 
 - **Not a prompt.**  The `description` field is a decision aid, not a
