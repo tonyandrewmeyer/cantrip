@@ -26,6 +26,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: getsentry/warden@d8dcafd890163a0d6fa9b6601f8922cecc879e04  # v0.55.0
+      - uses: getsentry/warden@c27b196bbf16630f2093ba19e5263f3ef77c4b30  # v0.56.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
