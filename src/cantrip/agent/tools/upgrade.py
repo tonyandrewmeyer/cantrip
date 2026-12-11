@@ -1,5 +1,6 @@
 """Upgrade testing tool — verifies charm upgrades between revisions."""
 
+import asyncio
 import json
 import pathlib
 import shutil
@@ -17,7 +18,10 @@ def _get_app_status(
     app: str,
     model: str | None,
 ) -> dict[str, Any]:
-    """Get structured status for an application."""
+    """Get structured status for an application.
+
+    Blocking: coroutines call this through ``asyncio.to_thread``.
+    """
     result = juju_subprocess.run_juju(["status", "--format", "json", app], model)
     if result.returncode != 0:
         return {}
@@ -29,7 +33,10 @@ def _get_app_status(
 
 
 def _check_hook_failures(app: str, model: str | None, lines: int = 100) -> list[str]:
-    """Check debug-log for hook failures during upgrade."""
+    """Check debug-log for hook failures during upgrade.
+
+    Blocking: coroutines call this through ``asyncio.to_thread``.
+    """
     try:
         result = juju_subprocess.run_juju(
             ["debug-log", "--limit", str(lines), "--include", app],
@@ -142,7 +149,7 @@ class UpgradeTestTool(Tool):
         report_lines.append("## Pre-Upgrade Status")
         report_lines.append("")
 
-        pre_status = _get_app_status(app, model)
+        pre_status = await asyncio.to_thread(_get_app_status, app, model)
         if not pre_status:
             return ToolResult(
                 success=False,
@@ -169,7 +176,7 @@ class UpgradeTestTool(Tool):
                 refresh_cmd.extend(["--resource", f"{res_name}={res_value}"])
 
         try:
-            refresh_result = juju_subprocess.run_juju(refresh_cmd, model)
+            refresh_result = await asyncio.to_thread(juju_subprocess.run_juju, refresh_cmd, model)
         except subprocess.TimeoutExpired:
             return ToolResult(
                 success=False,
@@ -192,7 +199,7 @@ class UpgradeTestTool(Tool):
         report_lines.append("## Post-Upgrade Recovery")
         report_lines.append("")
 
-        recovered = juju_subprocess.wait_for_app(app, model, timeout)
+        recovered = await asyncio.to_thread(juju_subprocess.wait_for_app, app, model, timeout)
         report_lines.append(f"Recovery: **{'SUCCESS' if recovered else 'FAILED'}**")
         report_lines.append("")
 
@@ -200,7 +207,7 @@ class UpgradeTestTool(Tool):
         report_lines.append("## Post-Upgrade Status")
         report_lines.append("")
 
-        post_status = _get_app_status(app, model)
+        post_status = await asyncio.to_thread(_get_app_status, app, model)
         post_app_status = post_status.get("application-status", {})
         post_units = post_status.get("units", {})
         report_lines.append(f"- App status: {post_app_status.get('current', '?')}")
@@ -211,7 +218,7 @@ class UpgradeTestTool(Tool):
         report_lines.append("")
 
         # Step 5: check for hook failures during upgrade.
-        hook_failures = _check_hook_failures(app, model)
+        hook_failures = await asyncio.to_thread(_check_hook_failures, app, model)
         if hook_failures:
             report_lines.append("## Hook Failures During Upgrade")
             report_lines.append("")

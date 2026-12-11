@@ -15,6 +15,17 @@ from cantrip.agent.preflight import (
 from cantrip.agent.state import AgentState
 
 
+async def _inline_to_thread(func, *args, **kwargs):
+    """Stand-in for ``asyncio.to_thread`` that runs *func* right here.
+
+    The COS bootstrap path hands a dozen different blocking helpers to
+    ``asyncio.to_thread``, so a stub keyed on call *order* breaks the
+    moment one more helper moves off the event loop.  These tests patch
+    the behaviour of each helper instead and let this stand-in call it.
+    """
+    return func(*args, **kwargs)
+
+
 class TestCheckStatus:
     """Tests for the CheckStatus enum."""
 
@@ -438,8 +449,10 @@ class TestBootstrap:
             patch("cantrip.agent.preflight.jubilant.Juju", side_effect=juju_factory),
             patch("cantrip.agent.preflight.jubilant.CLIError", cli_error),
             patch(
-                "cantrip.agent.preflight.asyncio.to_thread", new_callable=AsyncMock
-            ) as mock_to_thread,
+                "cantrip.agent.preflight.asyncio.to_thread",
+                side_effect=_inline_to_thread,
+            ),
+            patch("cantrip.agent.preflight.list_controllers", return_value=[]),
             patch("cantrip.agent.preflight._current_controller_is_k8s", return_value=True),
             patch("cantrip.agent.preflight._juju_controller_healthy", return_value=True),
             patch("cantrip.agent.preflight.shutil.which", return_value="/snap/bin/juju"),
@@ -447,7 +460,7 @@ class TestBootstrap:
             await runner.bootstrap("machine")
 
         # add_model and deploy should have been called.
-        assert mock_to_thread.await_count >= 1
+        default_juju.add_model.assert_called_once_with("cos")
         assert state.cos_model == "cos"
 
     @pytest.mark.asyncio
@@ -482,9 +495,9 @@ class TestBootstrap:
             patch("cantrip.agent.preflight.jubilant.CLIError", Exception),
             patch(
                 "cantrip.agent.preflight.asyncio.to_thread",
-                new_callable=AsyncMock,
-                side_effect=[[], cos_status, None],
-            ) as mock_to_thread,
+                side_effect=_inline_to_thread,
+            ),
+            patch("cantrip.agent.preflight.list_controllers", return_value=[]),
             patch("cantrip.agent.preflight._model_is_k8s", return_value=True),
             patch("cantrip.agent.preflight._current_controller_is_k8s", return_value=True),
             patch("cantrip.agent.preflight._juju_controller_healthy", return_value=True),
@@ -497,8 +510,7 @@ class TestBootstrap:
         ):
             result = await runner.bootstrap("machine")
 
-        # to_thread called for list_controllers, juju.status, juju.deploy.
-        assert mock_to_thread.await_count == 3
+        cos_juju.deploy.assert_called_once_with("cos-lite", trust=True)
         assert result.cos_ready is True
 
     @pytest.mark.asyncio
@@ -524,17 +536,7 @@ class TestBootstrap:
                 return default_juju
             return cos_juju
 
-        # to_thread calls: list_controllers, juju.status, juju.deploy (fails).
-        call_count = 0
-
-        async def selective_to_thread(func, *args, **kwargs):
-            nonlocal call_count
-            call_count += 1
-            if call_count == 1:
-                return []  # list_controllers
-            if call_count == 2:
-                return cos_status  # juju.status
-            raise cli_error("deploy failed")
+        cos_juju.deploy.side_effect = cli_error("deploy failed")
 
         with (
             patch(
@@ -546,8 +548,9 @@ class TestBootstrap:
             patch("cantrip.agent.preflight.jubilant.CLIError", cli_error),
             patch(
                 "cantrip.agent.preflight.asyncio.to_thread",
-                side_effect=selective_to_thread,
+                side_effect=_inline_to_thread,
             ),
+            patch("cantrip.agent.preflight.list_controllers", return_value=[]),
             patch("cantrip.agent.preflight._model_is_k8s", return_value=True),
             patch("cantrip.agent.preflight._current_controller_is_k8s", return_value=True),
             patch("cantrip.agent.preflight._juju_controller_healthy", return_value=True),
@@ -583,16 +586,6 @@ class TestBootstrap:
                 return default_juju
             return cos_juju
 
-        # to_thread calls: list_controllers, _find_k8s_controller (returns None → skip).
-        call_count = 0
-
-        async def selective_to_thread(func, *args, **kwargs):
-            nonlocal call_count
-            call_count += 1
-            if call_count == 1:
-                return []  # list_controllers
-            return None  # _find_k8s_controller — no K8s controller
-
         with (
             patch(
                 "cantrip.agent.preflight._run_concierge",
@@ -603,8 +596,10 @@ class TestBootstrap:
             patch("cantrip.agent.preflight.jubilant.CLIError", cli_error),
             patch(
                 "cantrip.agent.preflight.asyncio.to_thread",
-                side_effect=selective_to_thread,
+                side_effect=_inline_to_thread,
             ),
+            patch("cantrip.agent.preflight.list_controllers", return_value=[]),
+            patch("cantrip.agent.preflight._find_k8s_controller", return_value=None),
             patch("cantrip.agent.preflight._current_controller_is_k8s", return_value=False),
             patch("cantrip.agent.preflight._juju_controller_healthy", return_value=True),
             patch(
@@ -649,9 +644,9 @@ class TestBootstrap:
             patch("cantrip.agent.preflight.jubilant.CLIError", Exception),
             patch(
                 "cantrip.agent.preflight.asyncio.to_thread",
-                new_callable=AsyncMock,
-                side_effect=[[], cos_status],
+                side_effect=_inline_to_thread,
             ),
+            patch("cantrip.agent.preflight.list_controllers", return_value=[]),
             patch("cantrip.agent.preflight._model_is_k8s", return_value=False),
             patch("cantrip.agent.preflight._current_controller_is_k8s", return_value=True),
             patch("cantrip.agent.preflight._juju_controller_healthy", return_value=True),
@@ -759,8 +754,12 @@ class TestBootstrap:
             patch("cantrip.agent.preflight.jubilant.CLIError", Exception),
             patch(
                 "cantrip.agent.preflight.asyncio.to_thread",
-                new_callable=AsyncMock,
-                side_effect=[[], "concierge-k8s", cos_status],
+                side_effect=_inline_to_thread,
+            ),
+            patch("cantrip.agent.preflight.list_controllers", return_value=[]),
+            patch(
+                "cantrip.agent.preflight._find_k8s_controller",
+                return_value="concierge-k8s",
             ),
             patch("cantrip.agent.preflight._current_controller_is_k8s", return_value=False),
             patch("cantrip.agent.preflight._juju_controller_healthy", return_value=True),

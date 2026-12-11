@@ -415,7 +415,7 @@ class PreflightRunner:
         # and creation attempts target this controller explicitly so we
         # don't look for the model on an IAAS controller that can't host it.
         cos_controller: str | None = None
-        if not _current_controller_is_k8s():
+        if not await asyncio.to_thread(_current_controller_is_k8s):
             cos_controller = await asyncio.to_thread(_find_k8s_controller)
             if not cos_controller:
                 self._emit(
@@ -458,7 +458,7 @@ class PreflightRunner:
                 self._state.cos_model = cos_model_name
                 self._emit("cos", CheckStatus.PASSED, "COS model ready")
                 return None
-            if not _model_is_k8s(target):
+            if not await asyncio.to_thread(_model_is_k8s, target):
                 self._emit(
                     "cos",
                     CheckStatus.SKIPPED,
@@ -537,7 +537,7 @@ class PreflightRunner:
 
     async def _create_cos_offers(self, cos_model_name: str) -> None:
         """Set up cross-model offers if COS is on a different controller."""
-        if _current_controller_is_k8s():
+        if await asyncio.to_thread(_current_controller_is_k8s):
             return
         # Reaching this line means ``_ensure_cos`` decided we need a
         # separate K8s controller, so it has already populated
@@ -570,6 +570,9 @@ def _run_juju_json(args: list[str], *, timeout: int = 15) -> dict[str, Any] | No
     timed out, or the output isn't parseable.  All discovery callers
     here treat any of those as "no information available", so a
     single shared envelope is enough.
+
+    Blocking: coroutines reach this only through a helper wrapped in
+    ``asyncio.to_thread``.
     """
     juju_bin = shutil.which("juju")
     if not juju_bin:
@@ -596,6 +599,8 @@ def _model_is_k8s(model_name: str) -> bool:
     JSON returned by ``juju show-model`` is keyed on the bare model name
     regardless of how the model was specified, so we inspect the first
     value rather than looking up by key.
+
+    Blocking: coroutines call this through ``asyncio.to_thread``.
     """
     data = _run_juju_json(["show-model", model_name], timeout=10)
     if not data:
@@ -605,7 +610,10 @@ def _model_is_k8s(model_name: str) -> bool:
 
 
 def _current_controller_is_k8s() -> bool:
-    """Check whether the current controller is on a Kubernetes cloud."""
+    """Check whether the current controller is on a Kubernetes cloud.
+
+    Blocking: coroutines call this through ``asyncio.to_thread``.
+    """
     data = _run_juju_json(["show-controller"], timeout=10)
     if not data:
         return False

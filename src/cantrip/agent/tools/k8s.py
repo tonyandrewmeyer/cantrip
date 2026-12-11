@@ -9,6 +9,7 @@ rationale, JSON contract, and exit-code table.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import json
 import os
@@ -98,7 +99,11 @@ def _run_binary(
     kubeconfig: str | None,
     timeout: int,
 ) -> _RunResult:
-    """Invoke the cantrip-kdiag binary without sandbox wrapping."""
+    """Invoke the cantrip-kdiag binary without sandbox wrapping.
+
+    Blocking: the binary gets the caller's timeout plus a margin, so
+    coroutines call this through ``asyncio.to_thread``.
+    """
     env = os.environ.copy()
     if kubeconfig:
         env["KUBECONFIG"] = kubeconfig
@@ -267,7 +272,7 @@ class K8sDiagnosticsTool(Tool):
             mode, namespace, app, unit, pod, previous_logs, include_metrics, context
         )
 
-        result = _run_binary(binary, args, kubeconfig_path, timeout)
+        result = await asyncio.to_thread(_run_binary, binary, args, kubeconfig_path, timeout)
         parsed, parse_error = _parse_json_output(result.stdout)
 
         if parse_error:

@@ -51,13 +51,17 @@ For the test layout (unit / integration / e2e), the conftest hierarchy, and the 
 - Comments are full sentences ending with punctuation.
 - Never catch bare `Exception` — always be specific
 - Minimise code inside try/except blocks
-- **Never block the event loop.** No `subprocess.run`, `time.sleep` or
-  `os.system` directly inside an `async def` — the conversation loop, the
-  background executor, the watcher, every concurrent subagent and the TUI
-  refresh all share one loop. Use `await async_subprocess.run(...)`
-  (`cantrip.agent.async_subprocess`), or wrap a nested synchronous helper
-  in `asyncio.to_thread`. `tests/unit/test_no_blocking_subprocess.py`
-  enforces this across `src/cantrip/`.
+- **Never block the event loop.** No `subprocess.run`, `time.sleep`,
+  `os.system`, synchronous `httpx` or `urllib` calls inside an
+  `async def` — the conversation loop, the background executor, the
+  watcher, every concurrent subagent and the TUI refresh all share one
+  loop. Use `await async_subprocess.run(...)`
+  (`cantrip.agent.async_subprocess`), `httpx.AsyncClient`, or wrap a
+  nested synchronous helper in `asyncio.to_thread`. **This applies one
+  hop out too:** calling a plain `def` that blocks is the same bug as
+  inlining the `subprocess.run`, so wrap the helper, not just the
+  primitive. `tests/unit/test_no_blocking_calls.py` enforces both
+  across `src/cantrip/`.
 
 ## Charm Development Context
 

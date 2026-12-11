@@ -1,5 +1,6 @@
 """Tests for the inference snap LLM provider."""
 
+import asyncio
 import base64
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -18,6 +19,20 @@ from cantrip.llm.inference_snap import (
     discover_snap_endpoint,
     list_available_snaps,
 )
+
+
+def _async_models_client(response: MagicMock) -> MagicMock:
+    """Return an ``httpx.AsyncClient`` stand-in serving *response*.
+
+    ``MagicMock`` grows ``__aenter__`` on demand but hands back a fresh
+    mock, so the configured ``get`` would never be reached — hence the
+    explicit async context-manager wiring.
+    """
+    client = MagicMock()
+    client.get = AsyncMock(return_value=response)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+    return client
 
 
 class TestDiscoverSnapEndpoint:
@@ -1591,10 +1606,7 @@ class TestGracefulDegradation:
         mock_resp.status_code = 200
         mock_resp.json.return_value = {"data": [{"id": "gemma-3-4b-it"}]}
 
-        mock_client = MagicMock()
-        mock_client.__enter__ = MagicMock(return_value=mock_client)
-        mock_client.__exit__ = MagicMock(return_value=False)
-        mock_client.get.return_value = mock_resp
+        mock_client = _async_models_client(mock_resp)
 
         with (
             patch(
@@ -1605,7 +1617,7 @@ class TestGracefulDegradation:
                 "cantrip.agent.tools.inference.discover_snap_endpoint",
                 return_value="http://localhost:8328/v1",
             ),
-            patch("cantrip.agent.tools.inference.httpx.Client", return_value=mock_client),
+            patch("cantrip.agent.tools.inference.httpx.AsyncClient", return_value=mock_client),
         ):
             result = await tool.execute()
 
@@ -1614,6 +1626,59 @@ class TestGracefulDegradation:
         assert "running" in result.output
         assert "gemma-3-4b-it" in result.output
         assert result.data["snaps"] == ["gemma3"]
+
+    @pytest.mark.asyncio
+    async def test_probes_every_snap_concurrently(self):
+        """Each snap's /models probe overlaps the others.
+
+        Every probe carries a five-second timeout and an
+        installed-but-stopped snap burns all of it, so probing three
+        snaps one after another used to cost fifteen seconds of frozen
+        event loop.  The probes are gathered now, and this test pins
+        that: all three are in flight before any of them returns.
+        """
+        from cantrip.agent.tools.inference import ListInferenceSnapsTool
+
+        tool = ListInferenceSnapsTool()
+        snaps = ["gemma3", "qwen3-14b", "phi4-mini"]
+        # Every probe must reach the barrier before any may leave it, so
+        # a sequential implementation cannot get past the first one and
+        # the ``wait_for`` below times out instead of passing quietly.
+        barrier = asyncio.Barrier(len(snaps))
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"data": [{"id": "a-model"}]}
+
+        async def _get(_url):
+            await barrier.wait()
+            return mock_resp
+
+        client = MagicMock()
+        client.get = _get
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+
+        with (
+            patch(
+                "cantrip.agent.tools.inference.list_available_snaps",
+                return_value=snaps,
+            ),
+            patch(
+                "cantrip.agent.tools.inference.discover_snap_endpoint",
+                side_effect=lambda snap: f"http://localhost:8328/{snap}/v1",
+            ),
+            patch(
+                "cantrip.agent.tools.inference.httpx.AsyncClient",
+                return_value=client,
+            ),
+        ):
+            result = await asyncio.wait_for(tool.execute(), timeout=10)
+
+        # Output order stays alphabetical regardless of completion order.
+        positions = [result.output.index(snap) for snap in sorted(snaps)]
+        assert positions == sorted(positions)
+        assert result.caption == "3 snaps, 3 running"
 
     @pytest.mark.asyncio
     async def test_non_json_response_does_not_crash(self):
@@ -1632,10 +1697,7 @@ class TestGracefulDegradation:
         mock_resp.status_code = 200
         mock_resp.json.side_effect = ValueError("Expecting value: line 1 column 1 (char 0)")
 
-        mock_client = MagicMock()
-        mock_client.__enter__ = MagicMock(return_value=mock_client)
-        mock_client.__exit__ = MagicMock(return_value=False)
-        mock_client.get.return_value = mock_resp
+        mock_client = _async_models_client(mock_resp)
 
         with (
             patch(
@@ -1646,7 +1708,7 @@ class TestGracefulDegradation:
                 "cantrip.agent.tools.inference.discover_snap_endpoint",
                 return_value="http://localhost:8080/v1",
             ),
-            patch("cantrip.agent.tools.inference.httpx.Client", return_value=mock_client),
+            patch("cantrip.agent.tools.inference.httpx.AsyncClient", return_value=mock_client),
         ):
             result = await tool.execute()
 
@@ -1703,10 +1765,7 @@ def _patched_local_lookup():
     mock_resp = MagicMock()
     mock_resp.status_code = 200
     mock_resp.json.return_value = {"data": [{"id": "qwen3-14b-Q4_K_M"}]}
-    mock_client = MagicMock()
-    mock_client.__enter__ = MagicMock(return_value=mock_client)
-    mock_client.__exit__ = MagicMock(return_value=False)
-    mock_client.get.return_value = mock_resp
+    mock_client = _async_models_client(mock_resp)
     with (
         patch(
             "cantrip.agent.tools.inference.list_available_snaps",
@@ -1716,7 +1775,7 @@ def _patched_local_lookup():
             "cantrip.agent.tools.inference.discover_snap_endpoint",
             return_value="http://localhost:8340/v1",
         ),
-        patch("cantrip.agent.tools.inference.httpx.Client", return_value=mock_client),
+        patch("cantrip.agent.tools.inference.httpx.AsyncClient", return_value=mock_client),
     ):
         yield
 
@@ -1780,10 +1839,7 @@ async def test_snapcraft_mcp_error_surfaces_inline_and_others_succeed() -> None:
     mock_resp = MagicMock()
     mock_resp.status_code = 200
     mock_resp.json.return_value = {"data": [{"id": "model"}]}
-    mock_client = MagicMock()
-    mock_client.__enter__ = MagicMock(return_value=mock_client)
-    mock_client.__exit__ = MagicMock(return_value=False)
-    mock_client.get.return_value = mock_resp
+    mock_client = _async_models_client(mock_resp)
 
     client = _FakeSnapcraftClient(
         tools=["snap_info"],
@@ -1801,7 +1857,7 @@ async def test_snapcraft_mcp_error_surfaces_inline_and_others_succeed() -> None:
             "cantrip.agent.tools.inference.discover_snap_endpoint",
             return_value="http://localhost:8340/v1",
         ),
-        patch("cantrip.agent.tools.inference.httpx.Client", return_value=mock_client),
+        patch("cantrip.agent.tools.inference.httpx.AsyncClient", return_value=mock_client),
     ):
         result = await tool.execute()
 

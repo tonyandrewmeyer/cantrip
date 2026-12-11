@@ -38,9 +38,10 @@ Two caveats worth knowing:
 * The callable runs on a worker thread, so anything it touches needs to
   be thread-safe.  ``subprocess.run`` itself is.
 
-``tests/unit/test_no_blocking_subprocess.py`` walks the AST of every
-module under ``src/cantrip/`` and fails if a blocking call reappears
-inside an ``async def``, so the convention cannot quietly rot.
+``tests/unit/test_no_blocking_calls.py`` walks the AST of every module
+under ``src/cantrip/`` and fails if a blocking call reappears inside an
+``async def``, or if a coroutine calls a plain ``def`` that blocks, so
+the convention cannot quietly rot.
 """
 
 from __future__ import annotations

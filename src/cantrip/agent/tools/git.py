@@ -1,5 +1,6 @@
 """Git version control tools."""
 
+import asyncio
 import os
 import re
 import shutil
@@ -70,6 +71,10 @@ def _run_git(
 
     Handles the git-not-found check, subprocess timeout, and non-zero
     exit code — the three concerns every git tool repeats.
+
+    Blocking: a clone or push waits out ``_GIT_NETWORK_TIMEOUT``, so
+    coroutines call this as ``await asyncio.to_thread(_run_git, ...)``
+    rather than directly.
     """
     if not shutil.which("git"):
         return ToolResult(success=False, output="", error="git not found. Is it installed?")
@@ -163,7 +168,9 @@ class GitCloneTool(Tool):
         if path:
             args.append(path)
 
-        result = _run_git(args, timeout=_GIT_NETWORK_TIMEOUT, env=_no_prompt_env())
+        result = await asyncio.to_thread(
+            _run_git, args, timeout=_GIT_NETWORK_TIMEOUT, env=_no_prompt_env()
+        )
 
         # git clone writes progress to stderr; on failure, add auth hints.
         if not result.success:
@@ -206,7 +213,7 @@ class GitInitTool(Tool):
 
     async def execute(self, path: str = ".") -> ToolResult:
         """Run git init."""
-        result = _run_git(["init"], cwd=path)
+        result = await asyncio.to_thread(_run_git, ["init"], cwd=path)
         if result.success:
             result.data = {"path": path}
             result.caption = f"Initialised git in {path}"
@@ -241,8 +248,8 @@ class GitStatusTool(Tool):
         """Run git status."""
         # Use --porcelain for stable parsing of file states; the tool's
         # output keeps the human-readable form.
-        porcelain = _run_git(["status", "--porcelain"], cwd=path)
-        result = _run_git(["status"], cwd=path)
+        porcelain = await asyncio.to_thread(_run_git, ["status", "--porcelain"], cwd=path)
+        result = await asyncio.to_thread(_run_git, ["status"], cwd=path)
         if result.success and porcelain.success:
             entries = [line for line in porcelain.output.splitlines() if line]
             if not entries:
@@ -309,7 +316,7 @@ class GitDiffTool(Tool):
         if ref:
             args.append(ref)
 
-        result = _run_git(args, cwd=path)
+        result = await asyncio.to_thread(_run_git, args, cwd=path)
         if result.success and not result.output:
             result.output = "No changes."
             result.caption = "no changes"
@@ -387,7 +394,7 @@ class GitLogTool(Tool):
         if file_path:
             args.extend(["--", file_path])
 
-        result = _run_git(args, cwd=path)
+        result = await asyncio.to_thread(_run_git, args, cwd=path)
         if result.success and not result.output:
             result.output = "No commits yet."
             result.caption = "no commits"
@@ -442,7 +449,7 @@ class GitAddTool(Tool):
         if not files:
             return ToolResult(success=False, output="", error="No files specified to stage.")
 
-        result = _run_git(["add", "--", *files], cwd=path)
+        result = await asyncio.to_thread(_run_git, ["add", "--", *files], cwd=path)
         if result.success:
             result.output = f"Staged {len(files)} file(s)."
             result.caption = f"Staged {len(files)} file{'s' if len(files) != 1 else ''}"
@@ -487,7 +494,7 @@ class GitCommitTool(Tool):
         args = ["commit", "-m", message]
         if not _gpg_sign_enabled():
             args.insert(1, "--no-gpg-sign")
-        result = _run_git(args, cwd=path)
+        result = await asyncio.to_thread(_run_git, args, cwd=path)
         if result.success:
             # Use the commit subject (first non-empty line) so the caption
             # carries the same context that ``git log --oneline`` shows.
@@ -583,7 +590,9 @@ class GitPushTool(Tool):
         if branch:
             args.append(branch)
 
-        result = _run_git(args, cwd=path, timeout=_GIT_NETWORK_TIMEOUT, env=_no_prompt_env())
+        result = await asyncio.to_thread(
+            _run_git, args, cwd=path, timeout=_GIT_NETWORK_TIMEOUT, env=_no_prompt_env()
+        )
 
         if not result.success:
             result.error = _auth_hint(result.error or "")
@@ -631,11 +640,11 @@ class GitBranchTool(Tool):
     ) -> ToolResult:
         """Create or list branches."""
         if name:
-            result = _run_git(["checkout", "-b", name], cwd=path)
+            result = await asyncio.to_thread(_run_git, ["checkout", "-b", name], cwd=path)
             if result.success:
                 result.caption = f"Created branch {name}"
             return result
-        result = _run_git(["branch", "--list", "-a"], cwd=path)
+        result = await asyncio.to_thread(_run_git, ["branch", "--list", "-a"], cwd=path)
         if result.success and not result.output:
             result.output = "No branches found."
             result.caption = "no branches"
@@ -681,7 +690,7 @@ class GitCheckoutTool(Tool):
         path: str = ".",
     ) -> ToolResult:
         """Switch branches."""
-        result = _run_git(["checkout", branch], cwd=path)
+        result = await asyncio.to_thread(_run_git, ["checkout", branch], cwd=path)
         if result.success:
             result.caption = f"Switched to {branch}"
         return result
@@ -743,7 +752,7 @@ class GitStashTool(Tool):
                 error=f"Unknown stash action: {action}. Use 'push', 'pop', or 'list'.",
             )
 
-        result = _run_git(args, cwd=path)
+        result = await asyncio.to_thread(_run_git, args, cwd=path)
         if result.success and not result.output:
             if action == "push":
                 result.output = "Changes stashed."

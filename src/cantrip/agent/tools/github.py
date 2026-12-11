@@ -1,5 +1,6 @@
 """GitHub CLI tools."""
 
+import asyncio
 import json
 import pathlib
 import re
@@ -20,7 +21,11 @@ _GH_NOT_AUTHENTICATED = (
 
 
 def _check_gh_auth() -> str | None:
-    """Return an error message if gh is not authenticated, or None if all is well."""
+    """Return an error message if gh is not authenticated, or None if all is well.
+
+    Blocking: coroutines call this as
+    ``await asyncio.to_thread(_check_gh_auth)``.
+    """
     try:
         result = subprocess.run(
             ["gh", "auth", "status"],
@@ -89,7 +94,7 @@ class GhRepoCreateTool(Tool):
                 error="gh CLI not found. Is it installed?",
             )
 
-        auth_err = _check_gh_auth()
+        auth_err = await asyncio.to_thread(_check_gh_auth)
         if auth_err:
             return ToolResult(success=False, output="", error=auth_err)
 
@@ -188,7 +193,7 @@ class GhPrCreateTool(Tool):
                 error="gh CLI not found. Is it installed?",
             )
 
-        auth_err = _check_gh_auth()
+        auth_err = await asyncio.to_thread(_check_gh_auth)
         if auth_err:
             return ToolResult(success=False, output="", error=auth_err)
 
@@ -290,7 +295,7 @@ class GhIssueListTool(Tool):
                 error="gh CLI not found. Is it installed?",
             )
 
-        auth_err = _check_gh_auth()
+        auth_err = await asyncio.to_thread(_check_gh_auth)
         if auth_err:
             return ToolResult(success=False, output="", error=auth_err)
 
@@ -385,7 +390,7 @@ class GhPrListTool(Tool):
         if not shutil.which("gh"):
             return ToolResult(success=False, output="", error="gh CLI not found. Is it installed?")
 
-        auth_err = _check_gh_auth()
+        auth_err = await asyncio.to_thread(_check_gh_auth)
         if auth_err:
             return ToolResult(success=False, output="", error=auth_err)
 
@@ -461,7 +466,7 @@ class GhPrViewTool(Tool):
         if not shutil.which("gh"):
             return ToolResult(success=False, output="", error="gh CLI not found. Is it installed?")
 
-        auth_err = _check_gh_auth()
+        auth_err = await asyncio.to_thread(_check_gh_auth)
         if auth_err:
             return ToolResult(success=False, output="", error=auth_err)
 
@@ -645,7 +650,10 @@ _BRANCH_PROTECTION_PAYLOAD: dict[str, Any] = {
 
 
 def _detect_repo_slug(path: str) -> tuple[str | None, str | None]:
-    """Return ``(slug, error)`` where ``slug`` is ``OWNER/REPO`` or ``None``."""
+    """Return ``(slug, error)`` where ``slug`` is ``OWNER/REPO`` or ``None``.
+
+    Blocking: coroutines call this through ``asyncio.to_thread``.
+    """
     try:
         result = subprocess.run(
             ["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"],
@@ -747,7 +755,7 @@ class GhRepoBootstrapTool(Tool):
                 error="gh CLI not found. Is it installed?",
             )
 
-        auth_err = _check_gh_auth()
+        auth_err = await asyncio.to_thread(_check_gh_auth)
         if auth_err:
             return ToolResult(success=False, output="", error=auth_err)
 
@@ -791,7 +799,7 @@ class GhRepoBootstrapTool(Tool):
         if branch_protection:
             slug = repo
             if not slug:
-                slug, detect_err = _detect_repo_slug(str(charm_dir))
+                slug, detect_err = await asyncio.to_thread(_detect_repo_slug, str(charm_dir))
                 if not slug:
                     warnings.append(
                         f"Could not detect repository slug: {detect_err}. "

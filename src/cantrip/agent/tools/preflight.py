@@ -17,6 +17,7 @@ Cantrip-specific changes:
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import json
 import os
@@ -82,6 +83,9 @@ def preflight(
     rockcraft and charmcraft installed; the experimental subtree
     satisfied when *framework* is in :data:`EXPERIMENTAL_FRAMEWORKS`;
     the registry probe succeeded when *registry* is supplied.
+
+    Blocking: every check is a subprocess or a socket probe, so
+    coroutines call this through ``asyncio.to_thread``.
     """
     checks: dict[str, Any] = {}
     ok = True
@@ -230,7 +234,11 @@ def check_experimental_extensions(
 
 
 def check_registry(target: str, timeout: float = 3.0) -> dict[str, Any]:
-    """Probe an OCI registry: TCP connectivity then ``/v2/`` HTTP reachability."""
+    """Probe an OCI registry: TCP connectivity then ``/v2/`` HTTP reachability.
+
+    Blocking: coroutines reach this only through :func:`preflight`,
+    which they call in a worker thread.
+    """
     probes: list[dict[str, Any]] = []
     candidates: list[str] = []
     if "://" in target:
@@ -392,7 +400,8 @@ class PreflightTargetsTool(Tool):
         registry: str | None = None,
         timeout: float = 3.0,
     ) -> ToolResult:
-        report = preflight(
+        report = await asyncio.to_thread(
+            preflight,
             framework=framework,
             kubernetes_context=kubernetes_context,
             kubectl_cmd=kubectl_cmd,

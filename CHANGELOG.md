@@ -41,6 +41,48 @@ All notable changes to Cantrip are documented here. This project is pre-1.0; onl
 
 ### Fixed
 
+- **The event loop no longer freezes on a blocking helper one hop out.**
+  The previous sweep moved every ``subprocess.run`` written *inside* an
+  ``async def`` onto a worker thread, and the AST guard that came with
+  it only ever looked for that shape.  Forty-four call sites across
+  eighteen modules were one level of indirection away and so invisible
+  to both: ``await`` on a coroutine that calls a plain ``def`` which
+  shells out buys nothing, and the loop stops just as hard.  The worst
+  of them waited on purpose — ``chaos_test`` handed
+  ``juju wait-for application`` a caller-supplied ``--timeout`` and sat
+  on it, ``upgrade_test`` and ``scaling_test`` did the same, and
+  ``test_report`` ran two 120-second test suites back to back, so a
+  single tool call could stop the conversation loop, the watcher, every
+  concurrent subagent and the TUI's repaint for minutes.  ``git``
+  (thirteen sites behind ``_run_git``), ``gh`` (eight behind
+  ``_check_gh_auth`` / ``_check_gh``), ``preflight_targets`` (kubectl,
+  juju, a TCP connect and an HTTP probe behind one ``preflight()``
+  call), the COS bootstrap, the Ralph loop's ``git status`` signature,
+  concierge provisioning, ``cantrip-kdiag``, Juju model detection and
+  GPG-encrypted MCP token reads were all in the same position.  Each
+  now crosses into a worker thread at the coroutine boundary via
+  ``asyncio.to_thread``, which leaves the helper itself — and anything
+  that monkeypatches it — untouched.
+
+  Two synchronous HTTP probes moved to ``httpx.AsyncClient`` instead,
+  since there was no helper to wrap: ``local_registry_status`` (two
+  five-second probes, http then https) and ``list_inference_snaps``,
+  whose per-snap ``/models`` check now runs for every snap at once
+  rather than serially, turning three stopped snaps from fifteen
+  seconds of frozen loop into five.
+
+  ``tests/unit/test_no_blocking_calls.py`` (renamed from
+  ``test_no_blocking_subprocess.py``) grew a second guard for the
+  indirect case: it resolves same-module ``def`` → ``def`` chains, plus
+  the ``juju_subprocess`` seam registered by dotted name, and fails on
+  any coroutine that reaches a blocking call through one.  Synchronous
+  ``httpx``, ``urllib.request.urlopen`` and ``socket.create_connection``
+  joined the blocking-call set for both guards.  The guard's own
+  resolution rules — one hop, a chain, ``self.helper()``, the
+  ``to_thread`` exemption, and the shapes it must *not* flag — are
+  pinned by eight unit tests, because a guard that silently stops
+  finding anything is worse than none.
+
 - **Tools no longer freeze the event loop while a subprocess runs.**
   Thirty-four ``subprocess.run`` calls sat directly inside an ``async
   def`` — ``charmcraft pack``, ``rockcraft pack``, ``skopeo copy``,
@@ -59,7 +101,7 @@ All notable changes to Cantrip are documented here. This project is pre-1.0; onl
   health endpoint *while* a config change is applied — the two
   coroutines were gathered, but the blocking ``juju config`` call meant
   no probe was ever recorded during the change.  A new
-  ``tests/unit/test_no_blocking_subprocess.py`` walks the AST of every
+  ``tests/unit/test_no_blocking_calls.py`` walks the AST of every
   module under ``src/cantrip/`` and fails if a blocking call reappears
   inside a coroutine, so the convention cannot rot back.
 

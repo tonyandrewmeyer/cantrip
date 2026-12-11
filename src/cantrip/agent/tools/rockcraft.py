@@ -843,8 +843,8 @@ class LocalRegistryStatusTool(Tool):
             try:
                 # Only probes /v2/ for liveness on a local registry, which
                 # commonly has a self-signed cert.
-                with httpx.Client(timeout=5.0, verify=False) as client:  # noqa: S501
-                    response = client.get(probe_url)
+                async with httpx.AsyncClient(timeout=5.0, verify=False) as client:  # noqa: S501
+                    response = await client.get(probe_url)
             except httpx.TimeoutException:
                 continue
             except httpx.HTTPError:

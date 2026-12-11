@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -60,7 +61,7 @@ class ListInferenceSnapsTool(Tool):
 
     async def execute(self) -> ToolResult:
         """Discover installed inference snaps and their status."""
-        installed = list_available_snaps()
+        installed = await asyncio.to_thread(list_available_snaps)
         if not installed:
             return ToolResult(
                 success=True,
@@ -72,43 +73,27 @@ class ListInferenceSnapsTool(Tool):
                 caption="no snaps installed",
             )
 
+        # One probe per snap, run side by side: each carries a five-second
+        # timeout and an installed-but-stopped snap burns all of it, so
+        # probing three snaps in sequence used to cost fifteen seconds.
+        names = sorted(installed)
+        probed = await asyncio.gather(*(self._probe_snap(snap) for snap in names))
+
         lines = []
-        running_count = 0
         snap_details: dict[str, dict[str, Any]] = {}
-        for snap in sorted(installed):
-            endpoint = discover_snap_endpoint(snap)
-            # Quick health check.  Catches ``ValueError`` alongside
-            # ``httpx.HTTPError`` because a broken snap returning an HTML
-            # error page makes ``resp.json()`` raise ``json.JSONDecodeError``
-            # (a ``ValueError`` subclass), which would otherwise crash the
-            # whole listing tool.  Non-dict payloads (``models = data.get``
-            # on a list) are handled by the ``isinstance`` guard.
-            status = "unreachable"
-            model_name = "unknown"
-            try:
-                with httpx.Client(timeout=5.0) as client:
-                    resp = client.get(f"{endpoint}/models")
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        if isinstance(data, dict):
-                            models = data.get("data", [])
-                            if isinstance(models, list) and models:
-                                first = models[0]
-                                if isinstance(first, dict):
-                                    model_name = first.get("id", "unknown")
-                        status = "running"
-                        running_count += 1
-            except (httpx.HTTPError, ValueError):
-                pass
+        for snap, detail in zip(names, probed, strict=True):
+            lines.append(
+                f"  {snap}: {detail['status']} "
+                f"(endpoint: {detail['endpoint']}, model: {detail['model']})"
+            )
+            snap_details[snap] = detail
+        running_count = sum(1 for detail in probed if detail["status"] == "running")
 
-            lines.append(f"  {snap}: {status} (endpoint: {endpoint}, model: {model_name})")
-            snap_details[snap] = {"status": status, "endpoint": endpoint, "model": model_name}
-
-        store_metadata = await self._snapcraft_store_metadata(sorted(installed))
+        store_metadata = await self._snapcraft_store_metadata(names)
         if store_metadata:
             lines.append("")
             lines.append(f"Snap Store metadata (mcp__{_SNAPCRAFT_MCP_SERVER}):")
-            for snap in sorted(installed):
+            for snap in names:
                 entry = store_metadata.get(snap)
                 if entry is None:
                     continue
@@ -134,6 +119,35 @@ class ListInferenceSnapsTool(Tool):
             data=data,
             caption=f"{len(installed)} snap{'s' if len(installed) != 1 else ''}, {running_count} running",
         )
+
+    @staticmethod
+    async def _probe_snap(snap: str) -> dict[str, Any]:
+        """Return ``{status, endpoint, model}`` for one installed snap.
+
+        Catches ``ValueError`` alongside ``httpx.HTTPError`` because a
+        broken snap returning an HTML error page makes ``resp.json()``
+        raise ``json.JSONDecodeError`` (a ``ValueError`` subclass), which
+        would otherwise crash the whole listing tool.  Non-dict payloads
+        (``data.get`` on a list) are handled by the ``isinstance`` guard.
+        """
+        endpoint = await asyncio.to_thread(discover_snap_endpoint, snap)
+        status = "unreachable"
+        model_name = "unknown"
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                resp = await client.get(f"{endpoint}/models")
+                if resp.status_code == 200:
+                    payload = resp.json()
+                    if isinstance(payload, dict):
+                        models = payload.get("data", [])
+                        if isinstance(models, list) and models:
+                            first = models[0]
+                            if isinstance(first, dict):
+                                model_name = first.get("id", "unknown")
+                    status = "running"
+        except (httpx.HTTPError, ValueError):
+            pass
+        return {"status": status, "endpoint": endpoint, "model": model_name}
 
     async def _snapcraft_store_metadata(
         self, snap_names: list[str]

@@ -117,6 +117,9 @@ def _tree_signature(charm_path: pathlib.Path | None) -> str | None:
     Returns ``None`` if the path isn't a git repo or git itself
     isn't on ``$PATH``; callers fall back to response-only stall
     detection in that case.
+
+    Blocking: two ``git`` subprocesses, so coroutines call this through
+    ``asyncio.to_thread``.
     """
     if charm_path is None or not charm_path.exists():
         return None
@@ -318,7 +321,7 @@ async def run_ralph(
         response = await process_message(prompt)
         responses.append(response)
         response_sigs.append(_response_signature(response))
-        tree_sigs.append(_tree_signature(charm_path))
+        tree_sigs.append(await asyncio.to_thread(_tree_signature, charm_path))
         final_response = response
 
         if on_iteration is not None:
