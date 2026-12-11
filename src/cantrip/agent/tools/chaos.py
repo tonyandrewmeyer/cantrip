@@ -1,5 +1,6 @@
 """Chaos testing tool — disrupts a deployed charm and verifies recovery."""
 
+import asyncio
 import shutil
 import subprocess
 from typing import Any
@@ -108,7 +109,9 @@ class ChaosTestTool(Tool):
             )
 
         # Step 1: capture pre-disruption status.
-        pre_status = juju_subprocess.run_juju(["status", "--format", "json", app], model)
+        pre_status = await asyncio.to_thread(
+            juju_subprocess.run_juju, ["status", "--format", "json", app], model
+        )
         if pre_status.returncode != 0:
             return ToolResult(
                 success=False,
@@ -117,7 +120,9 @@ class ChaosTestTool(Tool):
             )
 
         # Step 2: perform disruption.
-        disruption_output = self._disrupt(app, disruption, model, relation)
+        disruption_output = await asyncio.to_thread(
+            self._disrupt, app, disruption, model, relation
+        )
         if disruption_output.startswith("Error:"):
             return ToolResult(
                 success=False,
@@ -126,10 +131,10 @@ class ChaosTestTool(Tool):
             )
 
         # Step 3: wait for recovery.
-        recovery = self._wait_for_recovery(app, model, timeout)
+        recovery = await asyncio.to_thread(self._wait_for_recovery, app, model, timeout)
 
         # Step 4: capture post-recovery status.
-        post_status = juju_subprocess.run_juju(["status", app], model)
+        post_status = await asyncio.to_thread(juju_subprocess.run_juju, ["status", app], model)
 
         report_lines = [
             "# Chaos Test Report",
@@ -169,7 +174,10 @@ class ChaosTestTool(Tool):
         model: str | None,
         relation: str | None,
     ) -> str:
-        """Perform the disruption and return a description of what was done."""
+        """Perform the disruption and return a description of what was done.
+
+        Blocking: coroutines call this through ``asyncio.to_thread``.
+        """
         try:
             if disruption == "kill-unit":
                 result = juju_subprocess.run_juju(
@@ -220,7 +228,12 @@ class ChaosTestTool(Tool):
         model: str | None,
         timeout: int,
     ) -> bool:
-        """Wait for the application to return to active/idle."""
+        """Wait for the application to return to active/idle.
+
+        Blocking: ``juju wait-for`` enforces *timeout* itself and this
+        call waits it out, so coroutines go through
+        ``asyncio.to_thread``.
+        """
         cmd = ["juju", "wait-for", "application", app, "--timeout", f"{timeout}s"]
         if model:
             cmd.extend(["--model", model])

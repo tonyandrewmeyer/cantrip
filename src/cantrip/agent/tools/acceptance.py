@@ -8,6 +8,7 @@ Provides five tools for Phase 17 acceptance testing:
 - AcceptanceReportTool: consolidate results into ACCEPTANCE.md
 """
 
+import asyncio
 import contextlib
 import json
 import pathlib
@@ -133,6 +134,8 @@ def _verify_relation_data(
 
     Returns (has_data, notes) where has_data is True if the related unit
     published at least one key beyond standard address fields.
+
+    Blocking: coroutines call this through ``asyncio.to_thread``.
     """
     cmd = ["juju", "show-unit", unit, "--format", "json"]
     if model:
@@ -175,7 +178,10 @@ def _verify_relation_data(
 
 
 def _get_unit_address(app: str, model: str | None) -> str | None:
-    """Get the address of the first unit via juju status --format json."""
+    """Get the address of the first unit via juju status --format json.
+
+    Blocking: coroutines call this through ``asyncio.to_thread``.
+    """
     result = juju_subprocess.run_juju(["status", "--format", "json", app], model)
     if result.returncode != 0:
         return None
@@ -565,12 +571,14 @@ class RelationSmokeTool(Tool):
 
             # Deploy partner (ignore failure if already deployed).
             with contextlib.suppress(subprocess.TimeoutExpired):
-                juju_subprocess.run_juju(["deploy", partner], model)
+                await asyncio.to_thread(juju_subprocess.run_juju, ["deploy", partner], model)
 
             # Relate.
             try:
-                relate_result = juju_subprocess.run_juju(
-                    ["relate", f"{app}:{ep_name}", partner], model
+                relate_result = await asyncio.to_thread(
+                    juju_subprocess.run_juju,
+                    ["relate", f"{app}:{ep_name}", partner],
+                    model,
                 )
                 if relate_result.returncode != 0 and "already exists" not in relate_result.stderr:
                     results.append(
@@ -598,12 +606,14 @@ class RelationSmokeTool(Tool):
                 continue
 
             # Wait for both to settle.
-            settled = juju_subprocess.wait_for_app(app, model, timeout)
+            settled = await asyncio.to_thread(juju_subprocess.wait_for_app, app, model, timeout)
 
             if settled:
                 # Verify data actually flowed through the relation databag.
                 unit_name = f"{app}/0"
-                has_data, data_notes = _verify_relation_data(unit_name, ep_name, model)
+                has_data, data_notes = await asyncio.to_thread(
+                    _verify_relation_data, unit_name, ep_name, model
+                )
                 if has_data:
                     notes = f"Active/idle, data flowing ({data_notes})"
                 else:
@@ -751,7 +761,7 @@ class WorkloadEndpointTool(Tool):
         if not app:
             return ToolResult(success=False, output="", error="app parameter is required.")
 
-        unit_addr = _get_unit_address(app, model)
+        unit_addr = await asyncio.to_thread(_get_unit_address, app, model)
 
         # Discover endpoints if not provided.
         probes = list(endpoints or [])
@@ -793,9 +803,10 @@ class WorkloadEndpointTool(Tool):
                 continue
 
             if protocol == "http":
-                result = self._probe_http(url, timeout)
+                result = await asyncio.to_thread(self._probe_http, url, timeout)
             else:
-                result = self._probe_tcp(
+                result = await asyncio.to_thread(
+                    self._probe_tcp,
                     unit_addr or "",
                     port or 0,
                     timeout,
@@ -904,7 +915,10 @@ class WorkloadEndpointTool(Tool):
 
     @staticmethod
     def _probe_http(url: str, timeout: int) -> dict[str, Any]:
-        """Probe an HTTP endpoint via curl."""
+        """Probe an HTTP endpoint via curl.
+
+        Blocking: coroutines call this through ``asyncio.to_thread``.
+        """
         try:
             proc = subprocess.run(
                 [
@@ -949,7 +963,10 @@ class WorkloadEndpointTool(Tool):
         model: str | None,
         app: str,
     ) -> dict[str, Any]:
-        """Probe a TCP port via juju ssh + bash."""
+        """Probe a TCP port via juju ssh + bash.
+
+        Blocking: coroutines call this through ``asyncio.to_thread``.
+        """
         if not host or not port:
             return {
                 "status": "skipped",
@@ -1090,8 +1107,10 @@ class ConfigVariationTool(Tool):
 
             # Set the config value.
             try:
-                set_result = juju_subprocess.run_juju(
-                    ["config", app, f"{opt_name}={test_value}"], model
+                set_result = await asyncio.to_thread(
+                    juju_subprocess.run_juju,
+                    ["config", app, f"{opt_name}={test_value}"],
+                    model,
                 )
                 if set_result.returncode != 0:
                     results.append(
@@ -1117,7 +1136,7 @@ class ConfigVariationTool(Tool):
                 continue
 
             # Wait for settle.
-            settled = juju_subprocess.wait_for_app(app, model, timeout)
+            settled = await asyncio.to_thread(juju_subprocess.wait_for_app, app, model, timeout)
 
             results.append(
                 {
@@ -1131,8 +1150,12 @@ class ConfigVariationTool(Tool):
 
             # Reset to default.
             try:
-                juju_subprocess.run_juju(["config", app, "--reset", opt_name], model)
-                juju_subprocess.wait_for_app(app, model, timeout)
+                await asyncio.to_thread(
+                    juju_subprocess.run_juju,
+                    ["config", app, "--reset", opt_name],
+                    model,
+                )
+                await asyncio.to_thread(juju_subprocess.wait_for_app, app, model, timeout)
             except subprocess.TimeoutExpired:
                 pass
 

@@ -182,8 +182,10 @@ Shell out one of two ways instead:
 
 Either way, pass an explicit `timeout`: `asyncio.to_thread` cannot
 interrupt its worker, so cancelling the awaiting task does not kill the
-child.  `tests/unit/test_no_blocking_subprocess.py` walks the AST of
-`src/cantrip/` and fails on a blocking call inside any `async def`.
+child.  `tests/unit/test_no_blocking_calls.py` walks the AST of
+`src/cantrip/` and fails on a blocking call inside any `async def` —
+and on a coroutine that calls a plain `def` which blocks, since the
+await boundary is just as missing one hop out.
 
 ## What a tool is *not*
 

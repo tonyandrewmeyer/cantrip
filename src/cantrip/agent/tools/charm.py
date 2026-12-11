@@ -1,5 +1,6 @@
 """Charm scaffolding and management tools."""
 
+import asyncio
 import os
 import pathlib
 import re
@@ -261,6 +262,9 @@ def _inject_pre_commit(target_path: pathlib.Path) -> list[str]:
     install`` if the binary is available.
 
     Returns a list of human-readable descriptions of what was done.
+
+    Blocking: ``pre-commit install`` is a subprocess, so coroutines call
+    this through ``asyncio.to_thread``.
     """
     actions: list[str] = []
 
@@ -494,7 +498,7 @@ class CharmcraftInitTool(Tool):
             paas_actions = _ensure_paas_requirements(target_path)
 
             # Set up pre-commit hooks delegating to tox environments.
-            pre_commit_actions = _inject_pre_commit(target_path)
+            pre_commit_actions = await asyncio.to_thread(_inject_pre_commit, target_path)
 
             # Ensure unit-test coverage has a fail_under threshold.
             coverage_actions = _inject_coverage_threshold(target_path)
@@ -889,11 +893,15 @@ class QuickPackTool(Tool):
         """Run quick pack, preferring the Rust binary when available."""
         rust_bin = self._find_rust_binary()
         if rust_bin is not None:
-            return self._execute_rust(rust_bin, path, output_dir)
+            return await asyncio.to_thread(self._execute_rust, rust_bin, path, output_dir)
         return self._execute_python(path, output_dir)
 
     def _execute_rust(self, binary: str, path: str, output_dir: str | None) -> ToolResult:
-        """Pack using the compiled Rust binary."""
+        """Pack using the compiled Rust binary.
+
+        Blocking: a pack runs for minutes, so coroutines call this
+        through ``asyncio.to_thread``.
+        """
         charm_path = pathlib.Path(path).resolve()
         cmd = [binary, str(charm_path), "--quiet"]
         if output_dir is not None:

@@ -1,5 +1,6 @@
 """Task planning tool — conversation-facing wrapper for the TaskPlanner."""
 
+import asyncio
 import json
 import logging
 import pathlib
@@ -175,7 +176,7 @@ class PlanTasksTool(Tool):
             # re-detect — the original guess was made before charm_type
             # was known.
             if self._state.dev_model and substrate:
-                actual = juju_model_substrate(self._state.dev_model)
+                actual = await asyncio.to_thread(juju_model_substrate, self._state.dev_model)
                 if actual is not None and actual != substrate:
                     log.info(
                         "Sprint: dev_model '%s' is %s but charm is %s — re-detecting",
@@ -185,7 +186,9 @@ class PlanTasksTool(Tool):
                     )
                     self._state.dev_model = None
             if not self._state.dev_model:
-                detected = detect_current_juju_model(prefer_substrate=substrate)
+                detected = await asyncio.to_thread(
+                    detect_current_juju_model, prefer_substrate=substrate
+                )
                 if detected:
                     self._state.dev_model = detected
                     log.info("Sprint: auto-detected dev model '%s'", detected)
@@ -262,6 +265,9 @@ def detect_current_juju_model(prefer_substrate: str | None = None) -> str | None
     If no model matches the preferred substrate the function falls back
     to the first non-controller, non-cos model so behaviour without Juju
     type metadata stays stable.
+
+    Blocking: ``juju models`` is a subprocess, so coroutines call this
+    through ``asyncio.to_thread``.
     """
     current_model, models = _list_juju_models()
     if not models and not current_model:
@@ -307,6 +313,9 @@ def juju_model_substrate(model_name: str) -> str | None:
     Used to validate an already-set ``dev_model`` against a known
     ``charm_type``.  Returns ``None`` when Juju is unavailable, the
     model is unknown, or its ``model-type`` is not recognised.
+
+    Blocking: ``juju models`` is a subprocess, so coroutines call this
+    through ``asyncio.to_thread``.
     """
     if not model_name:
         return None

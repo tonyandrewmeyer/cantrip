@@ -688,6 +688,20 @@ class TestRegistryMirrorTool:
 class TestLocalRegistryStatusTool:
     """Tests for LocalRegistryStatusTool — substrate-aware probe."""
 
+    @staticmethod
+    def _async_client(get):
+        """Return an ``httpx.AsyncClient`` stand-in whose ``get`` is *get*.
+
+        ``MagicMock`` grows ``__aenter__`` on demand but hands back a
+        *fresh* mock, so the configured ``get`` would never be reached —
+        hence the explicit async context-manager wiring.
+        """
+        client = mock.MagicMock()
+        client.get = mock.AsyncMock(side_effect=get)
+        client.__aenter__ = mock.AsyncMock(return_value=client)
+        client.__aexit__ = mock.AsyncMock(return_value=False)
+        return client
+
     @pytest.fixture
     def tool(self):
         return LocalRegistryStatusTool()
@@ -697,13 +711,12 @@ class TestLocalRegistryStatusTool:
         """200 on ``/v2/`` → registry is alive."""
         mock_response = mock.MagicMock()
         mock_response.status_code = 200
-        mock_client = mock.MagicMock()
-        mock_client.__enter__ = mock.MagicMock(return_value=mock_client)
-        mock_client.__exit__ = mock.MagicMock(return_value=False)
-        mock_client.get = mock.MagicMock(return_value=mock_response)
+        mock_client = self._async_client(lambda _url: mock_response)
 
         with (
-            mock.patch("cantrip.agent.tools.rockcraft.httpx.Client", return_value=mock_client),
+            mock.patch(
+                "cantrip.agent.tools.rockcraft.httpx.AsyncClient", return_value=mock_client
+            ),
             mock.patch(
                 "cantrip.agent.tools.rockcraft.shutil.which",
                 side_effect=lambda b: "/snap/bin/microk8s" if b == "microk8s" else None,
@@ -720,9 +733,6 @@ class TestLocalRegistryStatusTool:
     async def test_registry_reachable_via_https_fallback(self, tool):
         """HTTP fails, HTTPS returns 401 → still considered reachable."""
         responses = [httpx.ConnectError("nope"), mock.MagicMock(status_code=401)]
-        mock_client = mock.MagicMock()
-        mock_client.__enter__ = mock.MagicMock(return_value=mock_client)
-        mock_client.__exit__ = mock.MagicMock(return_value=False)
 
         def _get(_url):
             r = responses.pop(0)
@@ -730,10 +740,12 @@ class TestLocalRegistryStatusTool:
                 raise r
             return r
 
-        mock_client.get = _get
+        mock_client = self._async_client(_get)
 
         with (
-            mock.patch("cantrip.agent.tools.rockcraft.httpx.Client", return_value=mock_client),
+            mock.patch(
+                "cantrip.agent.tools.rockcraft.httpx.AsyncClient", return_value=mock_client
+            ),
             mock.patch("cantrip.agent.tools.rockcraft.shutil.which", return_value=None),
         ):
             result = await tool.execute()
@@ -744,13 +756,12 @@ class TestLocalRegistryStatusTool:
     @pytest.mark.asyncio
     async def test_no_registry_on_k8s_snap_explains_alternatives(self, tool):
         """k8s snap with no registry → error names the three options."""
-        mock_client = mock.MagicMock()
-        mock_client.__enter__ = mock.MagicMock(return_value=mock_client)
-        mock_client.__exit__ = mock.MagicMock(return_value=False)
-        mock_client.get = mock.MagicMock(side_effect=httpx.ConnectError("no host"))
+        mock_client = self._async_client(httpx.ConnectError("no host"))
 
         with (
-            mock.patch("cantrip.agent.tools.rockcraft.httpx.Client", return_value=mock_client),
+            mock.patch(
+                "cantrip.agent.tools.rockcraft.httpx.AsyncClient", return_value=mock_client
+            ),
             mock.patch(
                 "cantrip.agent.tools.rockcraft.shutil.which",
                 side_effect=lambda b: "/snap/bin/k8s" if b == "k8s" else None,
@@ -769,13 +780,12 @@ class TestLocalRegistryStatusTool:
     @pytest.mark.asyncio
     async def test_no_registry_on_microk8s_suggests_enabling_addon(self, tool):
         """microk8s with the registry add-on disabled → suggest enabling it."""
-        mock_client = mock.MagicMock()
-        mock_client.__enter__ = mock.MagicMock(return_value=mock_client)
-        mock_client.__exit__ = mock.MagicMock(return_value=False)
-        mock_client.get = mock.MagicMock(side_effect=httpx.ConnectError("no host"))
+        mock_client = self._async_client(httpx.ConnectError("no host"))
 
         with (
-            mock.patch("cantrip.agent.tools.rockcraft.httpx.Client", return_value=mock_client),
+            mock.patch(
+                "cantrip.agent.tools.rockcraft.httpx.AsyncClient", return_value=mock_client
+            ),
             mock.patch(
                 "cantrip.agent.tools.rockcraft.shutil.which",
                 side_effect=lambda b: "/snap/bin/microk8s" if b == "microk8s" else None,

@@ -1,5 +1,6 @@
 """Test report aggregation tool — collects results into a structured summary."""
 
+import asyncio
 import pathlib
 import shutil
 import subprocess
@@ -18,6 +19,9 @@ def _run_tests(charm_dir: pathlib.Path, test_type: str) -> dict[str, Any]:
     """Run a test suite and return structured results.
 
     Returns a dict with keys: success, summary, output (truncated).
+
+    Blocking: a suite gets ``_SUBPROCESS_TIMEOUT`` to finish, so
+    coroutines call this through ``asyncio.to_thread``.
     """
     use_tox = (charm_dir / "tox.ini").exists() and shutil.which("tox") is not None
     test_dir = charm_dir / "tests" / test_type
@@ -180,8 +184,8 @@ class TestReportTool(Tool):
             except (OSError, yaml.YAMLError):
                 pass
 
-        unit_results = _run_tests(charm_dir, "unit")
-        integration_results = _run_tests(charm_dir, "integration")
+        unit_results = await asyncio.to_thread(_run_tests, charm_dir, "unit")
+        integration_results = await asyncio.to_thread(_run_tests, charm_dir, "integration")
 
         report = _format_test_report(unit_results, integration_results, charm_name)
 

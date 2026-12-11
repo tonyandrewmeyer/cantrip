@@ -30,6 +30,8 @@ def _concierge_already_running() -> bool:
     process or other commands that happen to contain the substring.
     Returns ``False`` when ``pgrep`` is unavailable — better to let the
     caller proceed than to refuse to run at all.
+
+    Blocking: coroutines call this through ``asyncio.to_thread``.
     """
     pgrep = shutil.which("pgrep")
     if not pgrep:
@@ -131,6 +133,9 @@ def _healthy_controller_matches_preset(preset: str | None) -> tuple[bool, str | 
       where ``<cloud>`` is the first existing cloud, for a clear error.
     - No controllers at all → ``(False, None)`` — caller should proceed
       with concierge.
+
+    Blocking: ``juju controllers`` is a subprocess, so coroutines call
+    this through ``asyncio.to_thread``.
     """
     controllers = _list_healthy_controllers()
     if not controllers:
@@ -162,7 +167,7 @@ async def _is_already_provisioned(preset: str | None = None) -> tuple[bool, str 
     stays ``None`` in that branch.
     """
     # Fast path: if Juju is working, don't touch concierge.
-    matches, mismatch = _healthy_controller_matches_preset(preset)
+    matches, mismatch = await asyncio.to_thread(_healthy_controller_matches_preset, preset)
     if matches:
         return True, None
     if mismatch is not None:
@@ -220,7 +225,7 @@ class ConciergePrepareTool(Tool):
         # Refuse to launch if another concierge process is already running —
         # two concurrent `concierge prepare` calls can leave the environment
         # in a half-bootstrapped state with broken locks.
-        if _concierge_already_running():
+        if await asyncio.to_thread(_concierge_already_running):
             return ToolResult(
                 success=False,
                 output="",
@@ -426,7 +431,7 @@ class ConciergeRestoreTool(Tool):
                 caption="concierge_restore needs approve_destructive",
             )
 
-        if _concierge_already_running():
+        if await asyncio.to_thread(_concierge_already_running):
             return ToolResult(
                 success=False,
                 output="",

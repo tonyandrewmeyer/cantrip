@@ -1,5 +1,6 @@
 """PR review tools — fetch and reply to pull request review comments."""
 
+import asyncio
 import json
 import shutil
 import subprocess
@@ -20,7 +21,10 @@ _GH_NOT_AUTHENTICATED = (
 
 
 def _check_gh() -> str | None:
-    """Return an error message if gh is missing or unauthenticated, else ``None``."""
+    """Return an error message if gh is missing or unauthenticated, else ``None``.
+
+    Blocking: coroutines call this as ``await asyncio.to_thread(_check_gh)``.
+    """
     if not shutil.which("gh"):
         return _GH_NOT_FOUND
     try:
@@ -70,7 +74,7 @@ class PrReviewTool(Tool):
 
     async def execute(self, repo: str, pr_number: int) -> ToolResult:
         """Fetch PR review comments via ``gh api``."""
-        err = _check_gh()
+        err = await asyncio.to_thread(_check_gh)
         if err:
             return ToolResult(success=False, output="", error=err)
 
@@ -209,7 +213,7 @@ class PrReviewReplyTool(Tool):
         body: str,
     ) -> ToolResult:
         """Post a reply via ``gh api``."""
-        err = _check_gh()
+        err = await asyncio.to_thread(_check_gh)
         if err:
             return ToolResult(success=False, output="", error=err)
 

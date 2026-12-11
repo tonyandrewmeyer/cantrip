@@ -15,6 +15,7 @@ passphrase prompt.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -126,7 +127,7 @@ class FileTokenStorage:
         if not path.exists():
             return None
         try:
-            raw = self._read_payload(path)
+            raw = await asyncio.to_thread(self._read_payload, path)
         except OSError as exc:
             log.warning("Could not read MCP token file %s: %s", path, exc)
             return None
@@ -141,10 +142,14 @@ class FileTokenStorage:
         self._ensure_dir()
         path = self.server_dir / filename
         payload = model.model_dump_json(exclude_none=True)
-        self._write_payload(path, payload)
+        await asyncio.to_thread(self._write_payload, path, payload)
 
     def _read_payload(self, path: pathlib.Path) -> str:
-        """Read a file, decrypting via GPG when opted in."""
+        """Read a file, decrypting via GPG when opted in.
+
+        Blocking: GPG decryption forks ``gpg``, so coroutines call this
+        through ``asyncio.to_thread``.
+        """
         if gpg_enabled():
             return _gpg_decrypt(path)
         return path.read_text()
@@ -155,6 +160,9 @@ class FileTokenStorage:
         Writes go to a temp file in the same directory then ``rename``
         atomically, so a crashed write never leaves a half-written file
         the SDK might try to parse.
+
+        Blocking: GPG encryption forks ``gpg``, so coroutines call this
+        through ``asyncio.to_thread``.
         """
         tmp = path.with_suffix(path.suffix + ".tmp")
         if gpg_enabled():
