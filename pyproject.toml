@@ -203,7 +203,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**/test_claude.py" = ["N805"]  # Stub classes mimic SDK callables.
 "tests/**/test_inference_snap.py" = ["N801"]  # Names encode model ids (Qwen3_14b).
-"tests/**/test_mcp_apps.py" = ["N815"]  # Mirrors the MCP wire schema (mimeType).
+"tests/support/mcp_fakes.py" = ["N815"]  # Mirrors the MCP wire schema (mimeType).
 "tests/**/test_rock_contract.py" = ["S103"]  # Sets exec bits on test fixtures.
 "tests/**/test_observability_tools.py" = ["S107"]  # Dummy credentials.
 "tests/**/test_mcp_elicitation.py" = ["RUF006"]  # Fire-and-forget tasks under test.

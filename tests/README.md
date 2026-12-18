@@ -60,6 +60,8 @@ fakes — in `tests/conftest.py`. Reach for these before writing your own.
 | `MultiRoleProvider` | `tests.support.providers` | `FakeProvider` with separate planner / subagent queues |
 | `make_stub_tool` | `tests.support.tools` | `cantrip.agent.tools.base.Tool` — minimal placeholder |
 | `FakeAllocator` | `tests.support.worktrees` | `cantrip.agent.worktree.WorktreeAllocator` |
+| `FakeMCPClient` / `FakeMCPRegistry` | `tests.support.mcp_fakes` | `cantrip.mcp.MCPClient` (`tools` + `call_tool`, records `.calls`) / `MCPRegistry.get_client`; responses keyed by tool name or, via `key_argument=`, by a call argument |
+| `FakeTextBlock` / `FakeUIBlock` / `FakeMetaResourceBlock` | `tests.support.mcp_fakes` | MCP SDK content blocks consumed by `cantrip.mcp.client._content_to_structured` |
 | `StubEmbed` / `StubRerank` | `tests.support.roles` | `cantrip.llm.roles.EmbedProvider` / `RerankProvider` |
 | `wait_until` / `wait_for_*` | `tests.support.wait` | Polling helpers — replace fixed `asyncio.sleep` waits |
 | `seed_cli_export_session` | `tests.support.transcript_seed` | Populates a `.cantrip` store with messages, tasks, events |

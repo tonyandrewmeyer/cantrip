@@ -1235,20 +1235,27 @@ not a higher overall coverage number — the current 88% gate stays.
   its own error message.  Fixed in `_coerce_task_category` by
   mapping `primary` onto `TaskCategory.BUILD`.
 
-### 114.2 High — Promote inline MCP fakes to `tests/support/`
+### 114.2 High — Promote inline MCP fakes to `tests/support/` ✅
 
-- [ ] Move `_FakeTextBlock`, `_FakeUIBlock`, `_FakeMetaResourceBlock`
-  (currently in `tests/unit/test_mcp_apps.py`) into
-  `tests/support/mcp_fakes.py` with the same shape and the
-  established `tests/support/` docstring conventions.
-- [ ] Update `tests/README.md` shared-fakes table to list them.
-- [ ] Sweep the remaining ~20 inline `_Fake…` / `_Stub…` definitions
-  in `tests/unit/` (`grep -rE "^class _(Fake|Stub)" tests/`).
-  Promote any that are domain-shaped and reused across files; leave
-  test-local fakes inline (the `test_race.py` trio is fine where it
-  is — race-specific, not shared).
-- [ ] Per the pre-1.0-no-backcompat convention, update call sites in
-  the same change; no shim modules.
+- [x] Moved `_FakeTextBlock`, `_FakeUIBlock`, `_FakeMetaResourceBlock`
+  out of `tests/unit/test_mcp_apps.py` into
+  `tests/support/mcp_fakes.py` (as `FakeTextBlock`, `FakeUIBlock`,
+  `FakeMetaResourceBlock`) with the same shape.  The `N815`
+  per-file ruff ignore for `mimeType` moved with them.
+- [x] Updated the `tests/README.md` shared-fakes table.
+- [x] Swept the inline `_Fake…` / `_Stub…` definitions.  The only
+  domain-shaped duplication was three near-identical MCP
+  client/registry pairs (`test_charmlint_tool.py`,
+  `test_librarian.py`, `test_inference_snap.py`); they are now one
+  `FakeMCPClient` / `FakeMCPRegistry` in `tests/support/mcp_fakes.py`.
+  The snapcraft variant looked responses up by the `name` argument
+  rather than the tool name, so the shared fake grew a
+  `key_argument=` parameter instead of keeping a parallel class.
+  Everything else left inline is test-local (single-file use, or
+  shaped to one module's assertions — e.g. the two `_FakeTask`
+  classes in the `git_branch` tests differ in defaults and are a
+  few lines each).
+- [x] Call sites updated in the same change; no shim modules.
 
 ### 114.3 Should-fix — Adopt snapshot testing (syrupy)
 
@@ -1330,7 +1337,7 @@ not a higher overall coverage number — the current 88% gate stays.
 
 - (a) Every module under `src/cantrip/agent/commands/` ≥ 90% line
   coverage.
-- (b) `tests/support/mcp_fakes.py` exists; `tests/unit/test_mcp_apps.py`
+- (b) ✅ `tests/support/mcp_fakes.py` exists; `tests/unit/test_mcp_apps.py`
   no longer defines `_FakeTextBlock` / `_FakeUIBlock` /
   `_FakeMetaResourceBlock`; `tests/README.md` table is updated.
 - (c) `syrupy` is a dev dep; at least two snapshot files exist
