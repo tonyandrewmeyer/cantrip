@@ -1292,20 +1292,30 @@ not a higher overall coverage number — the current 88% gate stays.
   fix; option (b) is a real investment.  Default to (a) unless the
   reviewer wants the BDD coverage.
 
-### 114.5 Should-fix — Slash-command dispatch integration test
+### 114.5 Should-fix — Slash-command dispatch integration test ✅
 
-- [ ] Add a `tests/integration/test_slash_dispatch.py` that exercises
-  the slash-command dispatch path end-to-end (user types `/<cmd>` →
-  parser → command module → effect).  The unit layer under
-  `tests/unit/agent/commands/` is the right place for argument
-  parsing and branch coverage; this integration test catches wiring
-  regressions across the dispatcher seam, which currently has no
-  coverage at that level.
-- [ ] Cover at least: a state-mutating command (e.g. `/budget`), a
-  pure read command (e.g. `/cost`), and an error path (unknown
-  command).  Use `MultiRoleProvider` / `CallbackProvider` from
-  `tests.support.providers` per the existing integration
-  conventions.
+- [x] Added `tests/integration/test_slash_dispatch.py`, which drives a
+  real `CantripAgent` through the dispatcher seam (user types
+  `/<cmd>` → `slash.dispatch` → command module → effect).  Three
+  tests enter through `print_mode._run_async` (the `cantrip run
+  --print` entry point) so the surface's "slash command or goal?"
+  decision is covered too; four call `slash.dispatch` directly on a
+  real agent.
+- [x] Covers a state-mutating command (`/budget` sets the cap, and
+  raising it unblocks only budget-blocked tasks), a pure read command
+  (`/cost` reports usage a real LLM turn wrote to the store), and
+  error paths: an unknown verb returns `None` and falls through to
+  the LLM, and an exception raised inside the budget command module
+  is turned into a friendly chat message with the traceback in the
+  diagnostics log.  Uses `CallbackProvider` from
+  `tests.support.providers`; `MultiRoleProvider` was not needed
+  because no planner or subagent call is involved.
+- [ ] **Deferred:** the CLI REPL, TUI and Web surfaces each call
+  `slash.dispatch` from their own input handler.  Those handlers
+  already have unit coverage (for example
+  `tests/unit/tui/test_tui_input_dispatch.py`); a follow-up could add
+  a matching integration test per surface if wiring drift shows up
+  there.
 
 ### 114.6 Nice-to-have — Error-path pass on 85–92% modules
 
