@@ -312,8 +312,9 @@ mod tests {
 
         let file = std::fs::File::open(&zip_path).unwrap();
         let mut archive = zip::ZipArchive::new(file).unwrap();
-        let entries: HashSet<String> =
-            (0..archive.len()).map(|i| archive.by_index(i).unwrap().name().to_string()).collect();
+        let entries: HashSet<String> = (0..archive.len())
+            .map(|i| archive.by_index(i).unwrap().name().unwrap().to_string())
+            .collect();
         assert!(entries.contains("dispatch"));
         assert!(entries.contains("src/charm.py"));
         assert!(
