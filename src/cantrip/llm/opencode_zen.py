@@ -24,11 +24,10 @@ provider knobs.
 
 import logging
 import os
-from typing import Any
 
 import httpx
 
-from cantrip.llm._openai_compat import OpenAICompatBase
+from cantrip.llm import _openai_compat
 from cantrip.llm.base import ProviderError
 
 log = logging.getLogger(__name__)
@@ -47,7 +46,7 @@ DEFAULT_MODEL = "claude-haiku-4-5"
 _FALLBACK_CONTEXT_WINDOW = 128_000
 
 
-class OpenCodeZenProvider(OpenAICompatBase):
+class OpenCodeZenProvider(_openai_compat.OpenAICompatBase):
     """LLM provider backed by the OpenCode Zen API gateway."""
 
     @property
@@ -141,16 +140,11 @@ class OpenCodeZenProvider(OpenAICompatBase):
             log.debug("OpenCode Zen /models probe failed: %s", e)
             return
 
-        if not self._has_model(payload, self.model_name):
+        if _openai_compat.find_model_entry(payload, self.model_name) is None:
             log.warning(
                 "OpenCode Zen model %r is not listed in /models; "
                 "the slug may be wrong or newly added.",
                 self.model_name,
             )
-
-    @staticmethod
-    def _has_model(payload: dict[str, Any], model_id: str) -> bool:
-        """Return True when *model_id* appears in a ``/models`` listing."""
-        return any(entry.get("id") == model_id for entry in payload.get("data", []))
 
     # count_tokens inherited from LLMProvider (character-based heuristic).

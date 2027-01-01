@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 
-from cantrip.llm._openai_compat import OpenAICompatBase
+from cantrip.llm import _openai_compat
 from cantrip.llm.base import Message, ProviderError, Response, Tool
 
 # Fireworks rejects non-streaming requests with ``max_tokens > 4096``
@@ -42,7 +42,7 @@ DEFAULT_MODEL = "accounts/fireworks/models/kimi-k2p6"
 _FALLBACK_CONTEXT_WINDOW = 32_768
 
 
-class FireworksProvider(OpenAICompatBase):
+class FireworksProvider(_openai_compat.OpenAICompatBase):
     """LLM provider backed by the Fireworks.ai inference API."""
 
     @property
@@ -195,7 +195,7 @@ class FireworksProvider(OpenAICompatBase):
             log.debug("Fireworks /models probe failed: %s", e)
             return
 
-        entry = self._find_model_entry(payload, self.model_name)
+        entry = _openai_compat.find_model_entry(payload, self.model_name)
         if entry is None:
             log.info(
                 "Fireworks model %s not listed in /models; using conservative "
@@ -205,8 +205,8 @@ class FireworksProvider(OpenAICompatBase):
             )
             return
 
-        ctx = entry.get("context_length")
-        if isinstance(ctx, int) and ctx > 0:
+        ctx = _openai_compat.positive_int(entry.get("context_length"))
+        if ctx is not None:
             self._context_window = ctx
         # Fireworks model flags are booleans, not an array of capability
         # strings — mirror them directly onto our feature flags.
@@ -214,13 +214,5 @@ class FireworksProvider(OpenAICompatBase):
             self._supports_tools = bool(entry["supports_tools"])
         if "supports_image_input" in entry:
             self._supports_vision = bool(entry["supports_image_input"])
-
-    @staticmethod
-    def _find_model_entry(payload: dict[str, Any], model_id: str) -> dict[str, Any] | None:
-        """Locate *model_id* in a Fireworks ``/models`` response."""
-        for entry in payload.get("data", []):
-            if entry.get("id") == model_id:
-                return entry
-        return None
 
     # count_tokens inherited from LLMProvider (character-based heuristic).

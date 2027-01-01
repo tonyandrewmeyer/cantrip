@@ -44,6 +44,43 @@ log = logging.getLogger(__name__)
 _MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
 
+def model_entries(payload: object) -> list[dict[str, Any]]:
+    """Return the model entries of a ``/models`` response.
+
+    The OpenAI shape is ``{"object": "list", "data": [{...}, ...]}``,
+    but this is parsed from endpoints we do not control: some proxies
+    return the bare list, a misconfigured server may send ``"data":
+    null``, and a catalogue can contain bare strings.  The probes run
+    during provider construction, so an unexpected shape must degrade
+    to "no metadata" rather than raise.  Non-dict entries are dropped.
+    """
+    if isinstance(payload, dict):
+        payload = payload.get("data")
+    if not isinstance(payload, list):
+        return []
+    return [entry for entry in payload if isinstance(entry, dict)]
+
+
+def find_model_entry(payload: object, model_id: str) -> dict[str, Any] | None:
+    """Locate *model_id* in a ``/models`` response, or return None."""
+    for entry in model_entries(payload):
+        if entry.get("id") == model_id:
+            return entry
+    return None
+
+
+def positive_int(value: object) -> int | None:
+    """Return *value* if it is a positive integer, else None.
+
+    ``bool`` is a subclass of ``int``, so a catalogue reporting
+    ``"context_length": true`` would otherwise become a one-token
+    context window.
+    """
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
 class OpenAICompatBase(LLMProvider):
     """Abstract base for providers that speak the OpenAI chat-completions API.
 

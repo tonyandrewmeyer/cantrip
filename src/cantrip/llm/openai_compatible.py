@@ -22,11 +22,10 @@ Required:
 
 import logging
 import os
-from typing import Any
 
 import httpx
 
-from cantrip.llm._openai_compat import OpenAICompatBase
+from cantrip.llm import _openai_compat
 from cantrip.llm.base import ProviderError
 
 log = logging.getLogger(__name__)
@@ -36,7 +35,7 @@ log = logging.getLogger(__name__)
 _FALLBACK_CONTEXT_WINDOW = 32_768
 
 
-class OpenAICompatibleProvider(OpenAICompatBase):
+class OpenAICompatibleProvider(_openai_compat.OpenAICompatBase):
     """LLM provider for any OpenAI-compatible chat-completions endpoint."""
 
     @property
@@ -128,7 +127,7 @@ class OpenAICompatibleProvider(OpenAICompatBase):
             log.debug("openai-compatible /models probe failed: %s", e)
             return
 
-        entry = self._find_model_entry(payload, self.model_name)
+        entry = _openai_compat.find_model_entry(payload, self.model_name)
         if entry is None:
             return
 
@@ -136,17 +135,9 @@ class OpenAICompatibleProvider(OpenAICompatBase):
         # Together use ``context_length``; vLLM uses ``max_model_len``;
         # llama.cpp (via the inference-snap wrapper) uses ``n_ctx_train``.
         for key in ("context_length", "max_model_len", "n_ctx_train"):
-            ctx = entry.get(key)
-            if isinstance(ctx, int) and ctx > 0:
+            ctx = _openai_compat.positive_int(entry.get(key))
+            if ctx is not None:
                 self._context_window = ctx
                 return
-
-    @staticmethod
-    def _find_model_entry(payload: dict[str, Any], model_id: str) -> dict[str, Any] | None:
-        """Locate *model_id* in a ``/models`` response."""
-        for entry in payload.get("data", []):
-            if entry.get("id") == model_id:
-                return entry
-        return None
 
     # count_tokens inherited from LLMProvider (character-based heuristic).

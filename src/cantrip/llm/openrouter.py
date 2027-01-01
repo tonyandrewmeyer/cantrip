@@ -20,11 +20,10 @@ dashboards; Cantrip sends both.
 
 import logging
 import os
-from typing import Any
 
 import httpx
 
-from cantrip.llm._openai_compat import OpenAICompatBase
+from cantrip.llm import _openai_compat
 from cantrip.llm.base import ProviderError
 
 log = logging.getLogger(__name__)
@@ -48,7 +47,7 @@ _APP_TITLE = "Cantrip"
 _FALLBACK_CONTEXT_WINDOW = 32_768
 
 
-class OpenRouterProvider(OpenAICompatBase):
+class OpenRouterProvider(_openai_compat.OpenAICompatBase):
     """LLM provider backed by the OpenRouter.ai meta-API."""
 
     @property
@@ -146,7 +145,7 @@ class OpenRouterProvider(OpenAICompatBase):
             log.debug("OpenRouter /models probe failed: %s", e)
             return
 
-        entry = self._find_model_entry(payload, self.model_name)
+        entry = _openai_compat.find_model_entry(payload, self.model_name)
         if entry is None:
             log.info(
                 "OpenRouter model %s not listed in /models; using conservative "
@@ -156,12 +155,14 @@ class OpenRouterProvider(OpenAICompatBase):
             )
             return
 
-        ctx = entry.get("context_length")
-        if isinstance(ctx, int) and ctx > 0:
+        ctx = _openai_compat.positive_int(entry.get("context_length"))
+        if ctx is not None:
             self._context_window = ctx
 
-        architecture = entry.get("architecture") or {}
-        input_modalities = architecture.get("input_modalities") or []
+        architecture = entry.get("architecture")
+        input_modalities = (
+            architecture.get("input_modalities") if isinstance(architecture, dict) else None
+        )
         if isinstance(input_modalities, list) and "image" in input_modalities:
             self._supports_vision = True
 
@@ -171,13 +172,5 @@ class OpenRouterProvider(OpenAICompatBase):
             # lists supported parameters and "tools" isn't in it, the
             # model cannot do function calling.
             self._supports_tools = "tools" in supported
-
-    @staticmethod
-    def _find_model_entry(payload: dict[str, Any], model_id: str) -> dict[str, Any] | None:
-        """Locate *model_id* in an OpenRouter ``/models`` response."""
-        for entry in payload.get("data", []):
-            if entry.get("id") == model_id:
-                return entry
-        return None
 
     # count_tokens inherited from LLMProvider (character-based heuristic).

@@ -41,6 +41,22 @@ All notable changes to Cantrip are documented here. This project is pre-1.0; onl
 
 ### Fixed
 
+- **A malformed ``/models`` reply no longer crashes provider start-up.**
+  The ``openai-compatible``, ``fireworks``, ``openrouter``,
+  ``opencode-zen`` and ``inference-snap`` providers all probe
+  ``/models`` while they are constructed, and all assumed the reply
+  was ``{"data": [{...}, ...]}``.  Valid JSON of any other shape — a
+  bare list, ``"data": null``, a catalogue of plain strings, or a
+  non-object ``architecture`` block on OpenRouter — raised
+  ``AttributeError`` or ``TypeError`` straight out of the provider's
+  constructor, even though the probe is documented as best-effort.
+  The parsing now goes through shared helpers in
+  ``cantrip.llm._openai_compat`` (``model_entries``,
+  ``find_model_entry``, ``positive_int``) that degrade to the
+  provider's conservative defaults instead.  A boolean
+  ``context_length: true`` is also no longer accepted as a one-token
+  context window.
+
 - **The event loop no longer freezes on a blocking helper one hop out.**
   The previous sweep moved every ``subprocess.run`` written *inside* an
   ``async def`` onto a worker thread, and the AST guard that came with
