@@ -19,7 +19,7 @@ from typing import Any
 
 import httpx
 
-from cantrip.llm._openai_compat import OpenAICompatBase
+from cantrip.llm import _openai_compat
 from cantrip.llm.base import Chunk, Message, ProviderError, Tool
 from cantrip.llm.mistral_format import parse_mistral_tool_call_content, rewrite_for_mistral
 
@@ -195,7 +195,7 @@ def list_available_snaps() -> list[str]:
         return []
 
 
-class InferenceSnapProvider(OpenAICompatBase):
+class InferenceSnapProvider(_openai_compat.OpenAICompatBase):
     """LLM provider backed by a local Ubuntu inference snap."""
 
     @property
@@ -510,8 +510,8 @@ class InferenceSnapProvider(OpenAICompatBase):
                 self._apply_model_metadata(data)
                 with httpx.Client(base_url=self._root_url(), timeout=10.0) as root:
                     self._probe_slot_context(root)
-                models = data.get("data", [])
-                if models:
+                models = _openai_compat.model_entries(data)
+                if models and isinstance(models[0].get("id"), str):
                     return models[0]["id"]
         except httpx.ConnectError as e:
             raise ProviderError(
@@ -621,16 +621,17 @@ class InferenceSnapProvider(OpenAICompatBase):
                 return ctx
         return None
 
-    def _apply_model_metadata(self, models_response: dict) -> None:
+    def _apply_model_metadata(self, models_response: object) -> None:
         """Extract context window size and capabilities from /models data."""
-        models = models_response.get("data", [])
+        models = _openai_compat.model_entries(models_response)
         if not models:
             return
         entry = models[0]
         # llama.cpp nests model parameters under ``data[0].meta``;
         # vLLM/OVMS put them at the top level of ``data[0]``.  Read both
         # so the same snap layer covers both backends.
-        nested = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
+        meta = entry.get("meta")
+        nested = meta if isinstance(meta, dict) else {}
 
         # Context window: try n_ctx_train (llama.cpp), context_length
         # (vLLM/OVMS), or max_model_len as fallbacks.  Check the nested
@@ -638,8 +639,8 @@ class InferenceSnapProvider(OpenAICompatBase):
         # the trained context only under ``meta``.
         for source in (nested, entry):
             for key in ("n_ctx_train", "context_length", "max_model_len"):
-                ctx = source.get(key)
-                if isinstance(ctx, int) and ctx > 0:
+                ctx = _openai_compat.positive_int(source.get(key))
+                if ctx is not None:
                     self._context_window = ctx
                     log.debug("Detected context window: %d tokens (%s)", ctx, key)
                     break
@@ -657,7 +658,7 @@ class InferenceSnapProvider(OpenAICompatBase):
             caps = source.get("capabilities")
             if isinstance(caps, list):
                 capabilities.extend(caps)
-        parallel = models_response.get("models")
+        parallel = models_response.get("models") if isinstance(models_response, dict) else None
         if isinstance(parallel, list) and parallel:
             head = parallel[0]
             if isinstance(head, dict):
